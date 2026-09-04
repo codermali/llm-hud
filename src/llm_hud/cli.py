@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -163,6 +164,40 @@ def command_providers(_: argparse.Namespace) -> int:
     return 0
 
 
+def command_watch(args: argparse.Namespace) -> int:
+    provider = provider_by_id(args.provider)
+    executable = provider.executable()
+    if executable is None:
+        print("codex CLI was not detected", file=sys.stderr)
+        return 1
+    # Keep the App Server client out of Claude's status-line hot path.
+    from llm_hud.codex_watch import CodexWatchError, watch_codex
+
+    try:
+        watch_codex(
+            executable,
+            interval=args.interval,
+            once=args.once,
+            no_color=args.no_color,
+        )
+    except CodexWatchError as error:
+        print(f"codex watch failed: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+def _positive_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be a number") from error
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError("must be greater than zero")
+    return seconds
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="llm-hud",
@@ -191,6 +226,23 @@ def build_parser() -> argparse.ArgumentParser:
     render_parser.add_argument("provider", choices=RENDER_PROVIDER_IDS)
     render_parser.add_argument("--no-color", action="store_true")
     render_parser.set_defaults(handler=command_render)
+
+    watch_parser = subparsers.add_parser(
+        "watch", help="show a live foreground provider HUD"
+    )
+    watch_parser.add_argument("provider", choices=("codex",))
+    watch_parser.add_argument(
+        "--interval",
+        type=_positive_seconds,
+        default=30.0,
+        metavar="SECONDS",
+        help="refresh interval (default: 30)",
+    )
+    watch_parser.add_argument(
+        "--once", action="store_true", help="print one snapshot and exit"
+    )
+    watch_parser.add_argument("--no-color", action="store_true")
+    watch_parser.set_defaults(handler=command_watch)
 
     providers_parser = subparsers.add_parser("providers", help="list supported providers")
     providers_parser.set_defaults(handler=command_providers)

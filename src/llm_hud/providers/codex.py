@@ -144,6 +144,7 @@ class CodexProvider(TransactionalProvider):
             "weekly-quota",
             "context",
         ),
+        on_demand_metrics=("quota-details",),
     )
 
     def _install_locked(self, command_path: str) -> Result:

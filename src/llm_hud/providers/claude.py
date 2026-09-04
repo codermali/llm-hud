@@ -226,9 +226,17 @@ def _validate_installation_state(state: dict[str, Any]) -> None:
 
 
 def _used(window: object) -> float | None:
+    return _percentage(window, "used_percentage")
+
+
+def _remaining(window: object) -> float | None:
+    return _percentage(window, "remaining_percentage")
+
+
+def _percentage(window: object, key: str) -> float | None:
     if not isinstance(window, dict):
         return None
-    value = window.get("used_percentage")
+    value = window.get(key)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     numeric = float(value)
@@ -379,21 +387,32 @@ def snapshot_from_payload(
     if not isinstance(cwd, str):
         cwd = None
 
+    # context_window is reported for every account, not just subscribers, and
+    # it always describes the live session, so it is never aged. Keep it first
+    # because the session's remaining working space is the most immediate risk.
+    context_window = payload.get("context_window")
+    context_used = _used(context_window)
+    context_remaining = _remaining(context_window)
+    if context_remaining is None and context_used is not None:
+        context_remaining = 100.0 - context_used
+    if context_used is None and context_remaining is not None:
+        context_used = 100.0 - context_remaining
+    windows = (
+        (UsageWindow("ctx", context_used, remaining=context_remaining),)
+        if context_remaining is not None
+        else ()
+    )
+
     # rate_limits appears only for Claude subscription accounts and only after
-    # the first response; each window may be independently absent.  Absent data
+    # the first response; each window may be independently absent. Absent data
     # renders nothing rather than a misleading placeholder.
     limits = _parsed_limits(payload)
     ages = ages or {}
-    windows = tuple(
+    windows += tuple(
         UsageWindow(label, limits[key][0], limits[key][1], ages.get(key))
         for key, label in RATE_LIMIT_WINDOWS
         if key in limits
     )
-    # context_window is reported for every account, not just subscribers, and
-    # it always describes the live session, so it is never aged.
-    context = _used(payload.get("context_window"))
-    if context is not None:
-        windows += (UsageWindow("ctx", context),)
 
     columns = _terminal_columns(payload)
     if columns is not None:

@@ -29,6 +29,7 @@ class UsageWindow:
     used: float | None = None
     resets_at: float | None = None
     age_seconds: float | None = None
+    remaining: float | None = None
 
 
 @dataclass(frozen=True)
@@ -174,32 +175,39 @@ def _window_segment(
     used = window.used
     if used is not None and math.isnan(used):
         used = None
+    remaining = window.remaining
+    if remaining is not None and math.isnan(remaining):
+        remaining = None
     # Past its reset time the window has rolled over, so the last observation
     # describes a window that no longer exists.  Report missing data rather
     # than a percentage that is certainly wrong.
     expired = window.resets_at is not None and now > window.resets_at
     if expired:
         used = None
+        remaining = None
     stale = (
         not expired
         and window.age_seconds is not None
         and window.age_seconds >= STALE_AFTER_SECONDS
     )
-    if used is None:
+    shown = remaining if remaining is not None else used
+    if shown is None:
         filled = 0
     else:
-        bounded = max(0.0, min(100.0, used))
+        bounded = max(0.0, min(100.0, shown))
         filled = max(0, min(BAR_WIDTH, int(bounded / 10 + 0.5)))
     # A stale window drops to the dim tone so the usage colors only ever speak
     # for a current observation.
-    tone = "2" if stale else _used_color(used)
+    risk = 100.0 - remaining if remaining is not None else used
+    tone = "2" if stale else _used_color(risk)
     bar = _style("█" * filled, tone, color) + _style("░" * (BAR_WIDTH - filled), "2", color)
-    percent = _style(f"{_percent(used):>4}", tone, color)
+    percent = _style(f"{_percent(shown):>4}", tone, color)
     # A stale window trades "used" for the age marker, so it occupies the same
     # width as the current one it replaces and going stale never reflows the
     # row.  Suppressing the marker then genuinely buys columns back.
-    if used is not None and not stale:
-        percent = f"{percent} {_style('used', '2', color)}"
+    if shown is not None and not stale:
+        qualifier = "left" if remaining is not None else "used"
+        percent = f"{percent} {_style(qualifier, '2', color)}"
     parts = [f"{window.label:<{label_width}}", bar, percent]
     if expired:
         if show_reset:

@@ -1273,21 +1273,29 @@ class ClaudeProviderTests(unittest.TestCase):
         window = snapshot.windows[0]
         self.assertEqual(window.label, "ctx")
         self.assertEqual(window.used, 18.3)
+        self.assertEqual(window.remaining, 81.7)
         self.assertIsNone(window.resets_at)
         # The context describes the live session, so it is never aged.
         self.assertIsNone(window.age_seconds)
 
-    def test_context_window_follows_the_account_windows(self):
+    def test_context_window_precedes_the_account_windows(self):
         snapshot = claude_module.snapshot_from_payload(
             {
                 "rate_limits": {"five_hour": {"used_percentage": 24}},
                 "context_window": {"used_percentage": 18},
             }
         )
-        self.assertEqual([w.label for w in snapshot.windows], ["5h", "ctx"])
+        self.assertEqual([w.label for w in snapshot.windows], ["ctx", "5h"])
 
     def test_absent_or_unusable_context_window_adds_no_bar(self):
-        for context in (None, {}, {"used_percentage": None}, {"used_percentage": True}, []):
+        for context in (
+            None,
+            {},
+            {"used_percentage": None},
+            {"used_percentage": True},
+            {"remaining_percentage": True},
+            [],
+        ):
             with self.subTest(context=context):
                 snapshot = claude_module.snapshot_from_payload(
                     {"context_window": context}
@@ -1325,8 +1333,28 @@ class ClaudeProviderTests(unittest.TestCase):
                 self.assertEqual(
                     render(raw, color=False),
                     "Claude · Opus high · ~/project\n"
-                    "5h   ██░░░░░░░░   24% used    ctx  ██░░░░░░░░   18% used",
+                    "ctx  ████████░░   82% left    5h   ██░░░░░░░░   24% used",
                 )
+
+    def test_context_remaining_falls_back_to_the_used_percentage(self):
+        snapshot = claude_module.snapshot_from_payload(
+            {"context_window": {"used_percentage": 18}}
+        )
+        self.assertEqual(snapshot.windows[0].remaining, 82)
+
+    def test_context_can_render_from_only_the_remaining_percentage(self):
+        snapshot = claude_module.snapshot_from_payload(
+            {"context_window": {"remaining_percentage": 82}}
+        )
+        window = snapshot.windows[0]
+        self.assertEqual(window.used, 18)
+        self.assertEqual(window.remaining, 82)
+        self.assertEqual(
+            claude_module.render_footer(
+                {"context_window": {"remaining_percentage": 82}}, color=False
+            ),
+            "Claude\nctx  ████████░░   82% left",
+        )
 
     def test_a_payload_without_a_window_keeps_that_windows_record(self):
         with tempfile.TemporaryDirectory() as directory:

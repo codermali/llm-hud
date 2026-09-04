@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import json
@@ -12,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from llm_hud.cli import (
+    _positive_seconds,
     _probe_version,
     build_parser,
     command_doctor,
@@ -162,6 +164,44 @@ class RenderCommandTests(unittest.TestCase):
                     with self.assertRaises(SystemExit) as caught:
                         parser.parse_args(["render", provider_id])
                 self.assertEqual(caught.exception.code, 2)
+
+
+class WatchCommandTests(unittest.TestCase):
+    def test_watch_exposes_only_codex_and_forwards_options(self):
+        parser = build_parser()
+        args = parser.parse_args(
+            ["watch", "codex", "--once", "--no-color", "--interval", "12.5"]
+        )
+        with (
+            Environment(LLM_HUD_CODEX_BIN="/opt/codex"),
+            mock.patch("llm_hud.codex_watch.watch_codex") as watch,
+        ):
+            self.assertEqual(args.handler(args), 0)
+        watch.assert_called_once_with(
+            "/opt/codex", interval=12.5, once=True, no_color=True
+        )
+
+        for provider_id in ("claude", "kimi"):
+            with self.subTest(provider=provider_id):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        parser.parse_args(["watch", provider_id])
+
+    def test_watch_reports_a_missing_codex_cli(self):
+        args = build_parser().parse_args(["watch", "codex", "--once"])
+        with Environment(LLM_HUD_CODEX_BIN=""):
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                result = args.handler(args)
+        self.assertEqual(result, 1)
+        self.assertIn("not detected", errors.getvalue())
+
+    def test_interval_must_be_a_positive_finite_number(self):
+        self.assertEqual(_positive_seconds("2.5"), 2.5)
+        for value in ("0", "-1", "nan", "inf", "text"):
+            with self.subTest(value=value):
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    _positive_seconds(value)
 
 
 class CommandPathTests(unittest.TestCase):

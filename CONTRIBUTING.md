@@ -36,7 +36,8 @@ src/llm_hud/
 ├── _vendor/tomli/               Python 3.9/3.10 使用的 TOML 解析器
 ├── _version.py                  唯一版本号来源
 ├── cli.py                       命令行入口
-├── hud.py                       HUD 数据模型和 Claude 渲染器
+├── codex_watch.py               Codex App Server 前台额度 HUD
+├── hud.py                       共享 HUD 数据模型和渲染器
 ├── installer.py                 安装、修复、清理和启动器管理
 ├── runtime.py                   版本化运行时与激活记录
 ├── paths.py                     配置和状态路径

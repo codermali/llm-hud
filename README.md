@@ -1,8 +1,8 @@
 # LLM HUD
 
-LLM HUD 是面向 AI 编程 CLI 的轻量状态栏配置器：为 Claude Code 渲染用量 HUD，为 Codex CLI 配置原生状态栏，并在检测到 Kimi CLI 时保留其信息更完整的内置工具栏。
+LLM HUD 是面向 AI 编程 CLI 的轻量状态栏配置器：为 Claude Code 渲染用量 HUD，为 Codex CLI 配置原生状态栏并提供可选的前台额度 HUD，在检测到 Kimi CLI 时则保留其信息更完整的内置工具栏。
 
-它不启动后台进程，也不跨工具收集或混用数据。这里的 HUD 指 CLI 会话底部的状态栏，不是 iTerm2 状态栏、系统菜单栏或 Shell 提示符。
+它默认不启动后台进程，也不跨工具收集或混用数据。`llm-hud watch codex` 是持续运行的前台命令，退出时会同时关闭它启动的 Codex App Server。这里的 HUD 指 CLI 会话底部的状态栏或独立终端里的额度面板，不是 iTerm2 状态栏、系统菜单栏或 Shell 提示符。
 
 > **本项目完全由大模型开发**：全部代码、测试与文档由 Anthropic Claude 与 OpenAI Codex 共同编写，人类维护者负责提出需求、审查结果与发布决策。
 
@@ -12,10 +12,10 @@ Claude Code 通常显示双行 HUD：
 
 ```text
 Claude · Opus high · ~/projects/example
-5h   ██░░░░░░░░   24% used  ↻ 14:30    7d   ████░░░░░░   41% used  ↻ Fri 09:00    ctx  ██░░░░░░░░   18% used
+ctx  ████████░░   82% left    5h   ██░░░░░░░░   24% used  ↻ 14:30    7d   ████░░░░░░   41% used  ↻ Fri 09:00
 ```
 
-模型名后跟着当前会话的推理强度（仅在模型支持时出现）。`5h` 与 `7d` 是账号额度，`ctx` 是本次会话的上下文占用；上下文对所有账号都可见，额度则只对订阅账号可见。条形图表示已用比例，超过 70% 时变红。窄终端会自动换行或压缩路径。
+模型名后跟着当前会话的推理强度（仅在模型支持时出现）。`5h` 与 `7d` 是账号额度，条形图表示已用比例；`ctx` 是本次会话的上下文余量，条形图和百分比都表示剩余容量。上下文对所有账号都可见，额度则只对订阅账号可见。额度使用超过 70% 或上下文余量低于 30% 时变红。窄终端会自动换行或压缩路径。
 
 Claude Code 只在收到 API 响应时刷新额度，因此数字可能停留在上一次观测。超过两分钟没有变化的窗口会转为暗色，并标出这个数值已经多久没有动过：
 
@@ -41,12 +41,21 @@ gpt-5.6 xhigh · ~/projects/example · 5h 82% left · weekly 63% left · Context
 
 Codex 的额度和上下文字段显示剩余比例。
 
+需要和 Claude 一样的图形额度条时，可在另一个终端运行前台 HUD：
+
+```text
+Codex · GPT-5.3-Codex-Spark · ~/projects/example
+5h   ██░░░░░░░░   24% used  ↻ 14:30    7d   ████░░░░░░   41% used  ↻ Fri 09:00
+```
+
+它直接读取 Codex 当前账号返回的额度组，因此恢复的 5 小时窗口会自动出现；如果账号同时返回多个额度组，面板会分块显示。
+
 ## 支持与要求
 
 | 工具 | LLM HUD 的动作 | 常驻信息 | 版本要求 |
 | --- | --- | --- | --- |
-| Claude Code | 安装本地状态栏命令 | 模型与推理强度、目录、上下文占用、5 小时与 7 天额度、观测新鲜度 | 基础状态栏 ≥ 1.0.71；完整体验建议 ≥ 2.1.153 |
-| Codex CLI | 配置原生 `[tui].status_line` | 模型、目录、5 小时与周额度、上下文 | ≥ 0.99.0 |
+| Claude Code | 安装本地状态栏命令 | 模型与推理强度、目录、上下文余量、5 小时与 7 天额度、观测新鲜度 | 基础状态栏 ≥ 1.0.71；完整体验建议 ≥ 2.1.153 |
+| Codex CLI | 配置原生 `[tui].status_line`；可选前台图形额度 HUD | 模型、目录、5 小时与周额度、上下文；额度组详情 | 原生状态栏 ≥ 0.99.0；前台 HUD 已用 0.153.2 验证 |
 | Kimi CLI | 检测但不修改配置 | 保留 Kimi 内置工具栏信息 | LLM HUD 没有额外配置版本要求 |
 
 运行 LLM HUD 需要 Python 3.9 或更高版本，并且至少一个受支持的 CLI 已安装且能从 `PATH` 找到。不需要 `pip` 或虚拟环境。
@@ -79,10 +88,19 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 
 最后重新打开或刷新目标 CLI 会话。Claude 配额数据由 Claude Code 提供，仅在 Pro/Max 订阅账户首次收到响应后出现；没有配额数据时 HUD 显示模型、目录和 `ctx` 上下文条。用量详情请使用 Claude Code 的 [`/usage`](https://code.claude.com/docs/en/commands)。
 
+Codex 的图形额度 HUD 是可选功能，可随时在独立终端启动：
+
+```bash
+llm-hud watch codex
+```
+
+它默认每 30 秒刷新；按 `Ctrl-C` 退出，不会留下后台进程。Codex 会话底部的原生状态栏不受影响。
+
 ## 它会修改什么
 
 - Claude Code：配置用户 `settings.json` 中的 `statusLine`，并保留安装前的值以便恢复。设置了 `CLAUDE_CONFIG_DIR` 时使用该目录。没有 `statusLine.refreshInterval` 时 Claude Code 只在会话事件后重绘状态栏，因此安装会补上 30 秒的默认值；你自己设过的值不会被覆盖，卸载时一并还原。
 - Codex CLI：保守修改用户 `config.toml` 中的 `[tui].status_line`，并保存原字段。设置了 `CODEX_HOME` 时使用该目录。
+- Codex 前台 HUD：不修改配置；运行期间启动 `codex app-server`，通过其本地 stdio 协议读取当前账号额度，退出时关闭。
 - Kimi CLI：不修改配置，继续使用 Kimi 自带的底部工具栏。
 - LLM HUD：默认将运行时、启动器和恢复状态分别保存在 `~/.local/share/llm-hud`、`~/.local/bin/llm-hud` 和 `~/.config/llm-hud`（后者存放恢复状态与观测缓存）。
 
@@ -100,6 +118,8 @@ LLM HUD 会在提交 provider 配置前再次检查可观察到的外部修改�
 | 查看检测到的工具 | `llm-hud providers` |
 | 重新配置所有已检测工具 | `llm-hud install` |
 | 配置一个工具 | `llm-hud install --provider claude` 或 `--provider codex` |
+| 实时查看 Codex 图形额度 | `llm-hud watch codex` |
+| 只打印一次 Codex 额度 | `llm-hud watch codex --once` |
 | 更新到最新 Release | 重新运行快速开始中的安装命令 |
 | 恢复接入前的 provider 配置 | `llm-hud uninstall` |
 | 只恢复一个 provider | `llm-hud uninstall --provider claude` 或 `--provider codex` |
@@ -121,7 +141,7 @@ Claude Code [1.0.71](https://code.claude.com/docs/en/changelog#1-0-71) 首次提
 
 ### Codex CLI
 
-LLM HUD 配置以下原生字段；显示样式和刷新时间由 Codex CLI 决定：
+LLM HUD 配置以下原生字段；它们位于 Codex 自身的会话底栏，显示样式和刷新时间由 Codex CLI 决定：
 
 ```toml
 [tui]
@@ -135,6 +155,16 @@ status_line = [
 ```
 
 项目级 `.codex/config.toml` 或命令行选择的 profile 可能覆盖用户级配置，`doctor` 只检查用户级基础配置。这里使用的字段需要 Codex CLI [0.99.0](https://github.com/openai/codex/releases/tag/rust-v0.99.0) 或更高版本；当前定义以 [Codex 配置参考](https://developers.openai.com/codex/config-reference/)为准。
+
+Codex 原生状态栏目前没有接入外部渲染器的入口，所以更完整的图形额度条由独立的前台命令提供：
+
+```bash
+llm-hud watch codex                    # 每 30 秒原地刷新
+llm-hud watch codex --interval 10      # 自定义刷新间隔
+llm-hud watch codex --once --no-color  # 输出一次，适合脚本
+```
+
+该命令按照 [Codex App Server 文档](https://learn.chatgpt.com/docs/app-server)完成初始化并调用 `account/rateLimits/read`，不直接读取或解析账号凭据。额度条显示已用比例，重置时间使用本地时区；当前实现已用 Codex CLI 0.153.2 验证。Codex 会话的上下文余量仍由原生底栏显示。
 
 ### Kimi CLI
 

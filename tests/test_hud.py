@@ -135,6 +135,26 @@ class HudTests(unittest.TestCase):
                 self.assertIn(f"\x1b[{tone}m{label}\x1b[0m", rendered)
                 self.assertIn(f"\x1b[{tone}m█", rendered)
 
+    def test_remaining_bar_color_tracks_the_consumed_risk(self):
+        # A fuller remaining bar is safer, so the risk thresholds run in the
+        # opposite direction while still agreeing with the rounded label.
+        cases = (
+            (59.6, "32", " 60%"),
+            (59.4, "33", " 59%"),
+            (29.6, "33", " 30%"),
+            (29.4, "31", " 29%"),
+        )
+        for remaining, tone, label in cases:
+            with self.subTest(remaining=remaining):
+                snapshot = HudSnapshot(
+                    provider="Claude",
+                    windows=(UsageWindow("ctx", remaining=remaining),),
+                )
+                rendered = render_hud(snapshot, color=True)
+                self.assertIn(f"\x1b[{tone}m{label}\x1b[0m", rendered)
+                self.assertIn(f"\x1b[{tone}m█", rendered)
+                self.assertIn("left", rendered)
+
     def test_nan_usage_degrades_to_missing_data_instead_of_crashing(self):
         snapshot = HudSnapshot(
             provider="Claude",
@@ -367,11 +387,14 @@ class HudTests(unittest.TestCase):
     def test_window_labels_align_to_the_widest_label(self):
         snapshot = HudSnapshot(
             provider="Claude",
-            windows=(UsageWindow("5h", 76), UsageWindow("ctx", 18)),
+            windows=(
+                UsageWindow("5h", 76),
+                UsageWindow("ctx", 18, remaining=82),
+            ),
         )
         rendered = render_hud(snapshot, color=False)
         self.assertIn("5h   ███", rendered)
-        self.assertIn("ctx  ██░", rendered)
+        self.assertIn("ctx  ████████░░   82% left", rendered)
 
     def test_a_wrapped_window_still_fits_the_terminal(self):
         stamp = 1900000000.0
