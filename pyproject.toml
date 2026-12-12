@@ -12,7 +12,7 @@ license = "MIT"
 license-files = ["LICENSE", "src/llm_hud/_vendor/tomli/LICENSE"]
 keywords = ["codex", "claude-code", "antigravity", "kiro", "kimi-cli", "coding-agent", "statusline", "terminal"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.9",

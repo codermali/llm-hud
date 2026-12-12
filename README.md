@@ -267,7 +267,7 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 
 ## 开发与维护
 
-项目当前处于 0.x / Alpha 阶段。开发环境、测试命令和项目结构见 [CONTRIBUTING.md](CONTRIBUTING.md)；版本化运行时、状态 ABI 和发布流程见 [维护者文档](docs/maintainers.md)。问题报告可提交到 [GitHub Issues](https://github.com/codermali/llm-hud/issues)，请附上操作系统、Python 版本、目标 CLI 版本、`llm-hud --version` 和 `llm-hud doctor` 输出。
+项目遵循语义化版本，1.x 系列保持已有配置、恢复状态和升级路径兼容。开发环境、测试命令和项目结构见 [CONTRIBUTING.md](CONTRIBUTING.md)；版本化运行时、状态 ABI 和发布流程见 [维护者文档](docs/maintainers.md)。问题报告可提交到 [GitHub Issues](https://github.com/codermali/llm-hud/issues)，请附上操作系统、Python 版本、目标 CLI 版本、`llm-hud --version` 和 `llm-hud doctor` 输出。
 
 ## 许可证
 
