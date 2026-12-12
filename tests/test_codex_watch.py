@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -244,6 +245,46 @@ class WatchTests(unittest.TestCase):
                 decoded = raw.getvalue().decode("utf-8")
                 self.assertIn("Codex · Codex Spark · ~/project", decoded)
                 self.assertIn("█", decoded)
+
+    def test_interactive_watch_refreshes_terminal_width_on_each_tick(self):
+        class _InteractiveStream(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        sizes = iter([os.terminal_size((120, 24)), os.terminal_size((32, 24))])
+        frames: list[str] = []
+
+        def stop_after_two(_interval: float) -> None:
+            frames.append(stream.getvalue())
+            if len(frames) >= 2:
+                raise KeyboardInterrupt
+
+        stream = _InteractiveStream()
+        with (
+            Environment(LLM_HUD_HOME="/home/example", NO_COLOR="1"),
+            mock.patch("llm_hud.hud._now", return_value=1000),
+            mock.patch(
+                "llm_hud.codex_watch.shutil.get_terminal_size",
+                side_effect=lambda fallback=(120, 24): next(sizes),
+            ),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                watch_codex(
+                    "/opt/codex",
+                    once=False,
+                    no_color=True,
+                    stdout=stream,
+                    cwd="/home/example/project",
+                    sleep=stop_after_two,
+                    client_factory=_FakeClient,
+                )
+
+        # First tick (120 cols) keeps 5h and 7d on the same row; second tick
+        # (32 cols) splits each window onto its own line.
+        self.assertIn("24% used", frames[0])
+        first_visible = frames[0].split("\033[J")[-1]
+        second_visible = frames[1].split("\033[J")[-1]
+        self.assertLess(len(first_visible.splitlines()), len(second_visible.splitlines()))
 
 
 if __name__ == "__main__":

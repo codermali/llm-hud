@@ -37,6 +37,7 @@ from llm_hud.storage import (
     StateFileError,
     atomic_write_json,
     atomic_write_provider_state,
+    loads_json_strict,
     read_provider_state,
     read_text_snapshot,
     resolve_file_target,
@@ -136,7 +137,11 @@ def _matches_original(settings: dict[str, Any], state: dict[str, Any]) -> bool:
 
 
 def _recover_interrupted(
-    state_path: Path, journal_path: Path, settings: dict[str, Any]
+    state_path: Path,
+    journal_path: Path,
+    settings: dict[str, Any],
+    *,
+    settings_path: Path,
 ) -> None:
     """Recover an interrupted transaction from the live settings content."""
 
@@ -148,10 +153,18 @@ def _recover_interrupted(
             and _status_line_equals(settings.get("statusLine"), installed)
         )
 
+    def config_matches_original(state: dict[str, Any]) -> bool:
+        return _matches_original(settings, state)
+
     recover_interrupted_transaction(
         state_path,
         journal_path,
         config_matches_installed,
+        config_matches_original=config_matches_original,
+        supported_schemas=STATE_SCHEMAS,
+        path_key="settings_path",
+        current_config_path=settings_path,
+        validate_state=_validate_installation_state,
         write_state=atomic_write_provider_state,
         restore_state=restore_provider_state,
     )
@@ -236,7 +249,7 @@ def _parse_renderer_command(
     command: object,
     *,
     provider_id: str = "agy",
-    allow_env_prefix: bool = False,
+    allow_self_variants: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...], str] | None:
     """Return (executables, scripts, launcher_basename) for an agy HUD command."""
     if not isinstance(command, str) or not command.strip():
@@ -247,35 +260,49 @@ def _parse_renderer_command(
     if argv[0] == "call":
         argv = argv[1:]
     return parse_renderer_argv(
-        argv, provider_id, allow_env_prefix=allow_env_prefix
+        argv, provider_id, allow_self_variants=allow_self_variants
     )
 
 
 def _is_llm_hud_command(
     command: object, *, installed_command: object = None
 ) -> bool:
-    parsed = _parse_renderer_command(command, allow_env_prefix=True)
+    parsed = _parse_renderer_command(command)
     if parsed is None:
         return False
-    if isinstance(installed_command, str):
-        if command == installed_command:
-            return True
-        installed_parsed = _parse_renderer_command(installed_command)
-        if installed_parsed is not None and parsed[:2] == installed_parsed[:2]:
-            return True
+    if isinstance(installed_command, str) and command == installed_command:
+        return True
     _, _, name = parsed
     return is_recognized_launcher_name(name)
+
+
+def _is_unmodified_managed_status_line(
+    value: object, *, installed_command: object = None
+) -> bool:
+    if not isinstance(value, dict):
+        return False
+    command = value.get("command")
+    if not _is_llm_hud_command(command, installed_command=installed_command):
+        return False
+    return _canonical_status_line(value) == {"command": command}
 
 
 def _is_any_llm_hud_render_command(
     command: object, *, installed_command: object = None
 ) -> bool:
-    if _is_llm_hud_command(command, installed_command=installed_command):
-        return True
-    other = _parse_renderer_command(
-        command, provider_id="claude", allow_env_prefix=True
-    )
-    return other is not None and is_recognized_launcher_name(other[2])
+    for pid in ("agy", "claude"):
+        parsed = _parse_renderer_command(
+            command, provider_id=pid, allow_self_variants=True
+        )
+        if parsed is None:
+            continue
+        if is_recognized_launcher_name(parsed[2]):
+            return True
+        if pid == "agy" and isinstance(installed_command, str):
+            installed_parsed = _parse_renderer_command(installed_command)
+            if installed_parsed is not None and parsed[:2] == installed_parsed[:2]:
+                return True
+    return False
 
 
 def _windows_pathext() -> tuple[str, ...]:
@@ -435,7 +462,7 @@ def _load_settings_snapshot(
             f"Antigravity settings {path} begin with a UTF-8 byte order mark; "
             "save the file without a BOM and retry"
         )
-    payload = json.loads(text)
+    payload = loads_json_strict(text)
     if not isinstance(payload, dict):
         raise ValueError(f"Antigravity settings must be a JSON object: {path}")
     return payload, snapshot
@@ -661,6 +688,7 @@ def _quota_windows(payload: dict[str, Any], *, now: float | None = None) -> tupl
         return ()
     current_time = time.time() if now is None else now
     by_family: dict[str, dict[str, UsageWindow]] = {}
+    present_keys: set[tuple[str, str]] = set()
     for bucket_id, entry in quota.items():
         if not isinstance(bucket_id, str) or not isinstance(entry, dict):
             continue
@@ -668,6 +696,7 @@ def _quota_windows(payload: dict[str, Any], *, now: float | None = None) -> tupl
         if classified is None:
             continue
         family, label = classified
+        present_keys.add((family, label))
         window = _quota_window(label, entry, current_time)
         if window is None:
             continue
@@ -680,6 +709,7 @@ def _quota_windows(payload: dict[str, Any], *, now: float | None = None) -> tupl
     tokens = _model_tokens(model)
     target = _quota_family_for_model(model)
     chosen: dict[str, UsageWindow] = {}
+    best_family: str | None = None
 
     # 1. Specific bucket match: every qualifier token in the bucket's family
     #    must appear in the active model (so "gemini-flash" matches
@@ -702,15 +732,41 @@ def _quota_windows(payload: dict[str, Any], *, now: float | None = None) -> tupl
             if length == max_specificity
         ]
         if len(best) == 1:
-            chosen = by_family[best[0]]
+            best_family = best[0]
+            chosen = dict(by_family[best_family])
 
     # 2. Canonical quota group ("gemini" or "3p") or an explicitly unscoped
-    #    bucket ("5h" / "weekly"). When ownership cannot be determined, hide
-    #    the quota window rather than attributing another model's allowance.
-    if not chosen and target is not None and target in by_family:
-        chosen = by_family[target]
-    if not chosen and "" in by_family:
-        chosen = by_family[""]
+    #    bucket ("5h" / "weekly").  If a sub-family only reported one window
+    #    (e.g. model-specific 5h alongside a shared group weekly cap), backfill
+    #    only the missing window from its own parent group or unscoped pool.
+    if best_family is not None:
+        if (
+            target is not None
+            and target in by_family
+            and (best_family == target or best_family.startswith(f"{target}-"))
+        ):
+            for label in ("5h", "7d"):
+                if (
+                    label not in chosen
+                    and (best_family, label) not in present_keys
+                    and label in by_family[target]
+                ):
+                    chosen[label] = by_family[target][label]
+        if "" in by_family:
+            for label in ("5h", "7d"):
+                if (
+                    label not in chosen
+                    and (best_family, label) not in present_keys
+                    and label in by_family[""]
+                ):
+                    chosen[label] = by_family[""][label]
+    else:
+        if target is not None and target in by_family:
+            chosen = dict(by_family[target])
+        if "" in by_family:
+            for label in ("5h", "7d"):
+                if label not in chosen and label in by_family[""]:
+                    chosen[label] = by_family[""][label]
 
     return tuple(chosen[label] for label in ("5h", "7d") if label in chosen)
 
@@ -845,7 +901,9 @@ class AgyProvider(TransactionalProvider):
 
         installed_command = _status_line_command(command_path)
         try:
-            _recover_interrupted(state_path, journal_path, settings)
+            _recover_interrupted(
+                state_path, journal_path, settings, settings_path=settings_path
+            )
             existing_state = read_provider_state(
                 state_path, supported_schemas=STATE_SCHEMAS
             )
@@ -857,7 +915,6 @@ class AgyProvider(TransactionalProvider):
 
         current_present = "statusLine" in settings
         current = settings.get("statusLine")
-        current_command = current.get("command") if isinstance(current, dict) else None
 
         if existing_state is not None:
             previous_installed = existing_state.get("installed_status_line")
@@ -868,8 +925,8 @@ class AgyProvider(TransactionalProvider):
                 return Result(self.id, "conflict", _CONFLICT_MESSAGE)
             original_present = bool(existing_state.get("original_present"))
             original_status_line = existing_state.get("original_status_line")
-        elif _is_llm_hud_command(
-            current_command, installed_command=installed_command
+        elif _is_unmodified_managed_status_line(
+            current, installed_command=installed_command
         ):
             original_present = False
             original_status_line = None
@@ -923,7 +980,9 @@ class AgyProvider(TransactionalProvider):
         except (OSError, json.JSONDecodeError, ValueError) as error:
             return Result(self.id, "error", str(error))
         try:
-            _recover_interrupted(state_path, journal_path, settings)
+            _recover_interrupted(
+                state_path, journal_path, settings, settings_path=settings_path
+            )
             state = read_provider_state(state_path, supported_schemas=STATE_SCHEMAS)
             if state is not None:
                 validate_state_path(state, "settings_path", settings_path)

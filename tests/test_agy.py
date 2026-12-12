@@ -49,15 +49,22 @@ class AgyProviderTests(unittest.TestCase):
     def test_command_detection_accepts_posix_and_windows_forms(self):
         accepted = (
             "llm-hud render agy",
+            "/opt/tools/llm-hud render agy",
+            "'/path with spaces/llm-hud' render agy",
+            'call "C:\\Program Files\\Python39\\python.exe" -I -B '
+            '"C:\\Users\\Jane Doe\\.local\\share\\llm-hud\\bin\\llm-hud" render agy',
+            'call "C:\\Program Files\\Python39\\python.exe" -I -B '
+            '"C:\\Users\\Jane Doe\\.local\\share\\llm-hud\\bin\\llm-hud-dispatcher" '
+            "render agy",
+            "call C:\\Users\\alice\\bin\\llm-hud.exe render agy",
+        )
+        self_variants = (
             "llm-hud render agy --no-color",
             "llm-hud render --no-color agy",
-            "/opt/tools/llm-hud render agy",
             "'/path with spaces/llm-hud' render agy --no-color",
             "python3 -m llm_hud render agy --no-color",
             "NO_COLOR=1 llm-hud render agy",
             "env NO_COLOR=1 /opt/tools/llm-hud render agy --no-color",
-            'call "C:\\Program Files\\Python39\\python.exe" -I -B '
-            '"C:\\Users\\Jane Doe\\.local\\share\\llm-hud\\bin\\llm-hud" render agy',
             'call "C:\\Program Files\\Python39\\python.exe" -I -B '
             '"C:\\Users\\Jane Doe\\.local\\share\\llm-hud\\bin\\llm-hud-dispatcher" '
             "render agy --no-color",
@@ -74,6 +81,13 @@ class AgyProviderTests(unittest.TestCase):
         for command in accepted:
             with self.subTest(command=command):
                 self.assertTrue(_is_llm_hud_command(command))
+                self.assertTrue(agy_module._is_any_llm_hud_render_command(command))
+        for command in self_variants:
+            with self.subTest(self_variant=command):
+                # User-authored variants are NOT canonical managed commands
+                # (so install preserves them), yet delegation refuses them.
+                self.assertFalse(_is_llm_hud_command(command))
+                self.assertTrue(agy_module._is_any_llm_hud_render_command(command))
         for command in rejected:
             with self.subTest(command=command):
                 self.assertFalse(_is_llm_hud_command(command))
@@ -547,21 +561,17 @@ class AgyProviderTests(unittest.TestCase):
                 self.assertIsNotNone(problem)
                 self.assertIn("Python interpreter does not exist", problem or "")
 
-    def test_preexisting_no_color_self_command_never_delegates_to_itself(self):
+    def test_preexisting_no_color_self_command_is_restored_without_delegation(self):
+        user_original = {
+            "type": "command",
+            "command": "llm-hud render agy --no-color",
+            "padding": 2,
+        }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             settings = root / "settings.json"
             state_dir = root / "state"
-            settings.write_text(
-                json.dumps(
-                    {
-                        "statusLine": {
-                            "type": "command",
-                            "command": "llm-hud render agy --no-color",
-                        }
-                    }
-                )
-            )
+            settings.write_text(json.dumps({"statusLine": user_original}))
             with Environment(
                 LLM_HUD_AGY_SETTINGS=str(settings),
                 LLM_HUD_STATE_DIR=str(state_dir),
@@ -572,8 +582,8 @@ class AgyProviderTests(unittest.TestCase):
                 saved_state = json.loads(
                     (state_dir / "providers" / "agy.json").read_text()
                 )
-                self.assertFalse(saved_state["original_present"])
-                self.assertIsNone(saved_state["original_status_line"])
+                self.assertTrue(saved_state["original_present"])
+                self.assertEqual(saved_state["original_status_line"], user_original)
 
                 with mock.patch.object(agy_module.subprocess, "Popen") as popen:
                     out = render(
@@ -581,6 +591,11 @@ class AgyProviderTests(unittest.TestCase):
                     )
                 popen.assert_not_called()
                 self.assertEqual(out, "Antigravity · Gemini 4 Carbon")
+
+                self.assertEqual(provider.uninstall().status, "uninstalled")
+                self.assertEqual(
+                    json.loads(settings.read_text())["statusLine"], user_original
+                )
 
     @unittest.skipIf(os.name == "nt", "POSIX shell wrapper test")
     def test_delegation_recursion_guard_caps_opaque_wrapper_to_depth_one(self):
@@ -709,6 +724,115 @@ class AgyProviderTests(unittest.TestCase):
             now=1700000000.0,
         )
         self.assertAlmostEqual(o3_snap.windows[0].used or 0.0, 41.0)
+
+        # Sub-family 5h bucket paired with a shared parent-group weekly bucket
+        # must display both windows instead of dropping the weekly limit.
+        hybrid_flash = snapshot_from_payload(
+            {
+                "model": {
+                    "id": "gemini-3.8-flash",
+                    "display_name": "Gemini 3.8 Flash",
+                },
+                "quota": {
+                    "gemini-flash-5h": {"remaining_fraction": 0.90},
+                    "gemini-weekly": {"remaining_fraction": 0.80},
+                },
+            }
+        )
+        self.assertEqual([w.label for w in hybrid_flash.windows], ["5h", "7d"])
+        self.assertAlmostEqual(hybrid_flash.windows[0].used or 0.0, 10.0)
+        self.assertAlmostEqual(hybrid_flash.windows[1].used or 0.0, 20.0)
+
+        # An explicitly disabled sub-family weekly bucket is NOT overridden by
+        # the parent group's weekly bucket.
+        disabled_sub_weekly = snapshot_from_payload(
+            {
+                "model": {"id": "gemini-3.8-flash"},
+                "quota": {
+                    "gemini-flash-5h": {"remaining_fraction": 0.90},
+                    "gemini-flash-weekly": {
+                        "remaining_fraction": 0.50,
+                        "disabled": True,
+                    },
+                    "gemini-weekly": {"remaining_fraction": 0.80},
+                },
+            }
+        )
+        self.assertEqual([w.label for w in disabled_sub_weekly.windows], ["5h"])
+
+    def test_journal_protects_backup_across_dir_switch_padding_tweak_and_dup_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings_a = root / "dir-a" / "settings.json"
+            settings_b = root / "dir-b" / "settings.json"
+            settings_a.parent.mkdir()
+            settings_b.parent.mkdir()
+            user_orig = {"type": "command", "command": "printf my-agy-bar"}
+            settings_a.write_text(json.dumps({"statusLine": user_orig}))
+            settings_b.write_text("{}")
+
+            state_root = root / "state"
+            journal_path = state_root / "providers" / "agy.journal.json"
+            state_path = state_root / "providers" / "agy.json"
+            real_unlink = Path.unlink
+
+            def fail_journal_cleanup(self_path: Path, *args, **kwargs) -> None:
+                if self_path == journal_path:
+                    raise OSError("simulated crash before journal cleanup")
+                real_unlink(self_path, *args, **kwargs)
+
+            provider = AgyProvider()
+            with Environment(
+                LLM_HUD_AGY_SETTINGS=str(settings_a),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                with mock.patch.object(
+                    Path, "unlink", autospec=True, side_effect=fail_journal_cleanup
+                ):
+                    self.assertEqual(
+                        provider.install("/opt/llm-hud").status, "installed"
+                    )
+                self.assertTrue(journal_path.is_file())
+
+            # 1. Switching config path must fail closed without deleting state/journal.
+            with Environment(
+                LLM_HUD_AGY_SETTINGS=str(settings_b),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                self.assertEqual(provider.uninstall().status, "error")
+                self.assertEqual(provider.install("/opt/llm-hud").status, "error")
+                self.assertTrue(state_path.is_file())
+                self.assertTrue(journal_path.is_file())
+
+            # 2. Back on settings_a, user adjusts padding before journal recovery:
+            # uninstall must conflict while keeping user_orig intact.
+            live = json.loads(settings_a.read_text())
+            live["statusLine"]["padding"] = 4
+            settings_a.write_text(json.dumps(live))
+            with Environment(
+                LLM_HUD_AGY_SETTINGS=str(settings_a),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                self.assertEqual(provider.uninstall().status, "conflict")
+                self.assertTrue(state_path.is_file())
+                live["statusLine"].pop("padding")
+                settings_a.write_text(json.dumps(live))
+                self.assertEqual(provider.uninstall().status, "uninstalled")
+                self.assertEqual(
+                    json.loads(settings_a.read_text())["statusLine"], user_orig
+                )
+
+            # 3. Duplicate JSON keys fail closed without touching bytes on disk.
+            dup_raw = '{"theme": "a", "theme": "b"}\n'
+            settings_b.write_text(dup_raw)
+            with Environment(
+                LLM_HUD_AGY_SETTINGS=str(settings_b),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                res = provider.install("/opt/llm-hud")
+                self.assertEqual(res.status, "error")
+                self.assertIn("duplicate JSON key", res.message)
+                self.assertEqual(settings_b.read_text(), dup_raw)
 
     def test_render_and_provider_ops_survive_missing_home_with_cwd(self):
         payload = json.dumps(

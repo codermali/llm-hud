@@ -23,6 +23,7 @@ from llm_hud.storage import (
     StateFileError,
     atomic_write_json,
     atomic_write_provider_state,
+    loads_json_strict,
     read_provider_state,
     read_text_snapshot,
     resolve_file_target,
@@ -62,7 +63,7 @@ def _load_config_snapshot(
             f"Kiro settings {path} begin with a UTF-8 byte order mark; "
             "save the file without a BOM and retry"
         )
-    payload = json.loads(text)
+    payload = loads_json_strict(text)
     if not isinstance(payload, dict):
         raise ValueError(f"Kiro settings must be a JSON object: {path}")
     return payload, snapshot
@@ -199,19 +200,29 @@ def _managed_differs_from_original(
 
 
 def _recover_interrupted(
-    state_path: Path, journal_path: Path, surfaces: SurfaceMap
+    state_path: Path,
+    journal_path: Path,
+    surfaces: SurfaceMap,
+    *,
+    config_path: Path,
 ) -> None:
     """Recover an interrupted transaction from the live settings content."""
 
     def config_matches_installed(state: dict[str, Any]) -> bool:
-        return _restore_surfaces(
-            surfaces, state
-        ) is not None or _managed_differs_from_original(surfaces, state)
+        return _restore_surfaces(surfaces, state) is not None
+
+    def config_matches_original(state: dict[str, Any]) -> bool:
+        return not _managed_differs_from_original(surfaces, state)
 
     recover_interrupted_transaction(
         state_path,
         journal_path,
         config_matches_installed,
+        config_matches_original=config_matches_original,
+        supported_schemas=STATE_SCHEMAS,
+        path_key="config_path",
+        current_config_path=config_path,
+        validate_state=_validate_installation_state,
         write_state=atomic_write_provider_state,
         restore_state=restore_provider_state,
     )
@@ -268,7 +279,9 @@ class KiroProvider(TransactionalProvider):
             return Result(self.id, "error", f"cannot read {path}: {error}")
 
         try:
-            _recover_interrupted(state_path, journal_path, surfaces)
+            _recover_interrupted(
+                state_path, journal_path, surfaces, config_path=path
+            )
             existing_state = read_provider_state(
                 state_path, supported_schemas=STATE_SCHEMAS
             )
@@ -356,7 +369,9 @@ class KiroProvider(TransactionalProvider):
             return Result(self.id, "error", f"cannot read {path}: {error}")
 
         try:
-            _recover_interrupted(state_path, journal_path, surfaces)
+            _recover_interrupted(
+                state_path, journal_path, surfaces, config_path=path
+            )
             state = read_provider_state(state_path, supported_schemas=STATE_SCHEMAS)
             if state is not None:
                 validate_state_path(state, "config_path", path)

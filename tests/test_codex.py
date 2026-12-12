@@ -731,6 +731,52 @@ class CodexProviderTests(unittest.TestCase):
                 self.assertFalse(journal_path.exists())
                 self.assertFalse((state_dir / "codex.json").exists())
 
+    def test_interrupted_install_does_not_drop_backup_when_config_dir_switches(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_a = root / "a" / "config.toml"
+            config_b = root / "b" / "config.toml"
+            config_a.parent.mkdir()
+            config_b.parent.mkdir()
+            orig_a = '[tui]\nstatus_line = ["current-dir"]\n'
+            config_a.write_text(orig_a)
+            config_b.write_text("[tui]\n")
+
+            state_root = root / "state"
+            journal_path = state_root / "providers" / "codex.journal.json"
+            state_path = state_root / "providers" / "codex.json"
+            real_unlink = Path.unlink
+
+            def fail_journal_cleanup(self_path: Path, *args, **kwargs) -> None:
+                if self_path == journal_path:
+                    raise OSError("simulated crash before journal cleanup")
+                real_unlink(self_path, *args, **kwargs)
+
+            provider = CodexProvider()
+            with Environment(
+                LLM_HUD_CODEX_CONFIG=str(config_a),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                with mock.patch.object(
+                    Path, "unlink", autospec=True, side_effect=fail_journal_cleanup
+                ):
+                    self.assertEqual(provider.install("ignored").status, "installed")
+
+            with Environment(
+                LLM_HUD_CODEX_CONFIG=str(config_b),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                self.assertEqual(provider.uninstall().status, "error")
+                self.assertTrue(state_path.is_file())
+                self.assertTrue(journal_path.is_file())
+
+            with Environment(
+                LLM_HUD_CODEX_CONFIG=str(config_a),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                self.assertEqual(provider.uninstall().status, "uninstalled")
+                self.assertEqual(config_a.read_text(), orig_a)
+
 
 if __name__ == "__main__":
     unittest.main()

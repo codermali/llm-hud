@@ -371,7 +371,7 @@ class KiroProviderTests(unittest.TestCase):
                     },
                 )
 
-    def test_corrupt_pending_state_in_journal_rolls_back_instead_of_committing(self):
+    def test_corrupt_journal_or_dir_switch_or_dup_keys_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config = root / "cli.json"
@@ -384,7 +384,11 @@ class KiroProviderTests(unittest.TestCase):
                         "schema": 1,
                         "op": "install",
                         "previous_state": None,
-                        "pending_state": {"schema": 1, "surfaces": "corrupt"},
+                        "pending_state": {
+                            "schema": 1,
+                            "config_path": str(config.resolve(strict=False)),
+                            "surfaces": "corrupt",
+                        },
                     }
                 )
             )
@@ -393,9 +397,64 @@ class KiroProviderTests(unittest.TestCase):
                 LLM_HUD_STATE_DIR=str(root / "state"),
             ):
                 result = KiroProvider().uninstall()
-                self.assertEqual(result.status, "skipped")
-                self.assertFalse((state_dir / "kiro.json").exists())
-                self.assertFalse((state_dir / "kiro.journal.json").exists())
+                self.assertEqual(result.status, "error")
+                self.assertTrue((state_dir / "kiro.journal.json").is_file())
+                self.assertEqual(KiroProvider().forget().status, "forgotten")
+
+            # Interrupted install on config_a must not be wiped when run against config_b.
+            config_a = root / "a" / "cli.json"
+            config_b = root / "b" / "cli.json"
+            config_a.parent.mkdir()
+            config_b.parent.mkdir()
+            orig_a = {
+                "chat.statusLine.tui": {"credits": False},
+                "chat.statusLine.lite": {"credits": False},
+            }
+            config_a.write_text(json.dumps(orig_a))
+            config_b.write_text("{}")
+            journal_path = state_dir / "kiro.journal.json"
+            real_unlink = Path.unlink
+
+            def fail_journal_cleanup(self_path: Path, *args, **kwargs) -> None:
+                if self_path == journal_path:
+                    raise OSError("simulated crash before journal cleanup")
+                real_unlink(self_path, *args, **kwargs)
+
+            provider = KiroProvider()
+            with Environment(
+                LLM_HUD_KIRO_CONFIG=str(config_a),
+                LLM_HUD_STATE_DIR=str(root / "state"),
+            ):
+                with mock.patch.object(
+                    Path, "unlink", autospec=True, side_effect=fail_journal_cleanup
+                ):
+                    self.assertEqual(provider.install("ignored").status, "installed")
+
+            with Environment(
+                LLM_HUD_KIRO_CONFIG=str(config_b),
+                LLM_HUD_STATE_DIR=str(root / "state"),
+            ):
+                self.assertEqual(provider.uninstall().status, "error")
+                self.assertTrue((state_dir / "kiro.json").is_file())
+                self.assertTrue(journal_path.is_file())
+
+            with Environment(
+                LLM_HUD_KIRO_CONFIG=str(config_a),
+                LLM_HUD_STATE_DIR=str(root / "state"),
+            ):
+                self.assertEqual(provider.uninstall().status, "uninstalled")
+                self.assertEqual(json.loads(config_a.read_text()), orig_a)
+
+            dup_raw = '{"chat.defaultModel": "a", "chat.defaultModel": "b"}\n'
+            config_b.write_text(dup_raw)
+            with Environment(
+                LLM_HUD_KIRO_CONFIG=str(config_b),
+                LLM_HUD_STATE_DIR=str(root / "state"),
+            ):
+                dup_res = provider.install("ignored")
+                self.assertEqual(dup_res.status, "error")
+                self.assertIn("duplicate JSON key", dup_res.message)
+                self.assertEqual(config_b.read_text(), dup_raw)
 
 
 if __name__ == "__main__":

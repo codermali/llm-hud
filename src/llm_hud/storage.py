@@ -20,6 +20,24 @@ class StateFileError(ValueError):
     """An installation state file is present but unsafe to use."""
 
 
+class DuplicateJsonKeyError(ValueError):
+    """A JSON object repeats a key instead of defining each key uniquely."""
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise DuplicateJsonKeyError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def loads_json_strict(text: str) -> Any:
+    """Parse JSON while rejecting duplicate object keys at any nesting depth."""
+    return json.loads(text, object_pairs_hook=_reject_duplicate_json_keys)
+
+
 class ContentChangedError(OSError):
     """A file no longer contains the content an atomic update was based on."""
 
@@ -221,8 +239,10 @@ def read_provider_state(
                 raise StateFileError(
                     f"installation state changed while reading: {path}"
                 )
-            payload = json.load(handle)
-    except (UnicodeError, json.JSONDecodeError) as error:
+            payload = json.load(
+                handle, object_pairs_hook=_reject_duplicate_json_keys
+            )
+    except (UnicodeError, json.JSONDecodeError, DuplicateJsonKeyError) as error:
         raise StateFileError(f"invalid installation state {path}: {error}") from error
     except OSError as error:
         raise StateFileError(f"cannot read installation state {path}: {error}") from error

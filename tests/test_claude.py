@@ -46,10 +46,12 @@ class ClaudeProviderTests(unittest.TestCase):
     def test_command_detection_requires_an_exact_renderer_argv(self):
         accepted = (
             "llm-hud render claude",
-            "llm-hud render claude --no-color",
-            "llm-hud render --no-color claude",
             "/opt/tools/llm-hud render claude",
             "'/path with spaces/llm-hud' render claude",
+        )
+        self_variants = (
+            "llm-hud render claude --no-color",
+            "llm-hud render --no-color claude",
             "python3 -m llm_hud render claude --no-color",
             "NO_COLOR=1 llm-hud render claude",
         )
@@ -63,6 +65,15 @@ class ClaudeProviderTests(unittest.TestCase):
         for command in accepted:
             with self.subTest(command=command):
                 self.assertTrue(_is_llm_hud_command(command))
+                self.assertTrue(
+                    claude_module._is_any_llm_hud_render_command(command)
+                )
+        for command in self_variants:
+            with self.subTest(self_variant=command):
+                self.assertFalse(_is_llm_hud_command(command))
+                self.assertTrue(
+                    claude_module._is_any_llm_hud_render_command(command)
+                )
         for command in rejected:
             with self.subTest(command=command):
                 self.assertFalse(_is_llm_hud_command(command))
@@ -1461,28 +1472,39 @@ class ClaudeProviderTests(unittest.TestCase):
             root = Path(directory)
             settings = root / "settings.json"
             state_dir = root / "state"
-            settings.write_text(
-                json.dumps(
-                    {
-                        "statusLine": {
-                            "type": "command",
-                            "command": "llm-hud render claude --no-color",
-                        }
-                    }
-                )
-            )
+            user_original = {
+                "type": "command",
+                "command": "llm-hud render claude --no-color",
+                "padding": 2,
+                "refreshInterval": 17,
+            }
+            settings.write_text(json.dumps({"statusLine": user_original}))
             with Environment(
                 LLM_HUD_CLAUDE_SETTINGS=str(settings),
                 LLM_HUD_STATE_DIR=str(state_dir),
+                COLUMNS=None,
             ):
+                provider = ClaudeProvider()
                 self.assertEqual(
-                    ClaudeProvider().install("/opt/llm-hud").status, "installed"
+                    provider.install("/opt/llm-hud").status, "installed"
                 )
                 saved = json.loads(
                     (state_dir / "providers" / "claude.json").read_text()
                 )
-                self.assertFalse(saved["original_present"])
-                self.assertIsNone(saved["original_status_line"])
+                self.assertTrue(saved["original_present"])
+                self.assertEqual(saved["original_status_line"], user_original)
+
+                with mock.patch.object(claude_module.subprocess, "Popen") as popen:
+                    rendered = render(
+                        b'{"model":{"display_name":"Opus"}}', color=False
+                    )
+                popen.assert_not_called()
+                self.assertEqual(rendered, "Claude · Opus")
+
+                self.assertEqual(provider.uninstall().status, "uninstalled")
+                self.assertEqual(
+                    json.loads(settings.read_text())["statusLine"], user_original
+                )
 
             # Opaque shell wrapper calling back into `llm-hud render claude`:
             # must execute at most once under LLM_HUD_DELEGATING=1.
@@ -1556,6 +1578,76 @@ class ClaudeProviderTests(unittest.TestCase):
                 "Claude · Opus · /workspace/project\n"
                 "5h  ██░░░░░░░░   20% used",
             )
+
+    def test_journal_protects_backup_across_dir_switch_padding_tweak_and_dup_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings_a = root / "dir-a" / "settings.json"
+            settings_b = root / "dir-b" / "settings.json"
+            settings_a.parent.mkdir()
+            settings_b.parent.mkdir()
+            user_orig = {"type": "command", "command": "printf my-claude-bar"}
+            settings_a.write_text(json.dumps({"statusLine": user_orig}))
+            settings_b.write_text("{}")
+
+            state_root = root / "state"
+            journal_path = state_root / "providers" / "claude.journal.json"
+            state_path = state_root / "providers" / "claude.json"
+            real_unlink = Path.unlink
+
+            def fail_journal_cleanup(self_path: Path, *args, **kwargs) -> None:
+                if self_path == journal_path:
+                    raise OSError("simulated crash before journal cleanup")
+                real_unlink(self_path, *args, **kwargs)
+
+            provider = ClaudeProvider()
+            with Environment(
+                LLM_HUD_CLAUDE_SETTINGS=str(settings_a),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                with mock.patch.object(
+                    Path, "unlink", autospec=True, side_effect=fail_journal_cleanup
+                ):
+                    self.assertEqual(
+                        provider.install("/opt/llm-hud").status, "installed"
+                    )
+                self.assertTrue(journal_path.is_file())
+
+            with Environment(
+                LLM_HUD_CLAUDE_SETTINGS=str(settings_b),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                self.assertEqual(provider.uninstall().status, "error")
+                self.assertEqual(provider.install("/opt/llm-hud").status, "error")
+                self.assertTrue(state_path.is_file())
+                self.assertTrue(journal_path.is_file())
+
+            live = json.loads(settings_a.read_text())
+            live["statusLine"]["padding"] = 3
+            settings_a.write_text(json.dumps(live))
+            with Environment(
+                LLM_HUD_CLAUDE_SETTINGS=str(settings_a),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                self.assertEqual(provider.uninstall().status, "conflict")
+                self.assertTrue(state_path.is_file())
+                live["statusLine"].pop("padding")
+                settings_a.write_text(json.dumps(live))
+                self.assertEqual(provider.uninstall().status, "uninstalled")
+                self.assertEqual(
+                    json.loads(settings_a.read_text())["statusLine"], user_orig
+                )
+
+            dup_raw = '{"env": {"A": "1", "A": "2"}}\n'
+            settings_b.write_text(dup_raw)
+            with Environment(
+                LLM_HUD_CLAUDE_SETTINGS=str(settings_b),
+                LLM_HUD_STATE_DIR=str(state_root),
+            ):
+                res = provider.install("/opt/llm-hud")
+                self.assertEqual(res.status, "error")
+                self.assertIn("duplicate JSON key", res.message)
+                self.assertEqual(settings_b.read_text(), dup_raw)
 
 
 if __name__ == "__main__":

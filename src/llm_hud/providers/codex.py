@@ -121,19 +121,30 @@ def _managed_differs_from_original(
 
 
 def _recover_interrupted(
-    state_path: Path, journal_path: Path, present: bool, items: list[str]
+    state_path: Path,
+    journal_path: Path,
+    present: bool,
+    items: list[str],
+    *,
+    config_path: Path,
 ) -> None:
     """Recover an interrupted transaction from the live config content."""
 
     def config_matches_installed(state: dict[str, Any]) -> bool:
-        return (
-            present and _restore_items(items, state) is not None
-        ) or _managed_differs_from_original(present, items, state)
+        return present and _restore_items(items, state) is not None
+
+    def config_matches_original(state: dict[str, Any]) -> bool:
+        return not _managed_differs_from_original(present, items, state)
 
     recover_interrupted_transaction(
         state_path,
         journal_path,
         config_matches_installed,
+        config_matches_original=config_matches_original,
+        supported_schemas=STATE_SCHEMAS,
+        path_key="config_path",
+        current_config_path=config_path,
+        validate_state=_validate_installation_state,
         write_state=atomic_write_provider_state,
         restore_state=restore_provider_state,
     )
@@ -178,7 +189,13 @@ class CodexProvider(TransactionalProvider):
             return Result(self.id, "error", f"cannot read {path}: {error}")
 
         try:
-            _recover_interrupted(state_path, journal_path, current_present, current)
+            _recover_interrupted(
+                state_path,
+                journal_path,
+                current_present,
+                current,
+                config_path=path,
+            )
             existing_state = read_provider_state(
                 state_path, supported_schemas=STATE_SCHEMAS
             )
@@ -251,7 +268,9 @@ class CodexProvider(TransactionalProvider):
         except (OSError, tomllib.TOMLDecodeError, ValueError) as error:
             return Result(self.id, "error", f"cannot read {path}: {error}")
         try:
-            _recover_interrupted(state_path, journal_path, present, current)
+            _recover_interrupted(
+                state_path, journal_path, present, current, config_path=path
+            )
             state = read_provider_state(state_path, supported_schemas=STATE_SCHEMAS)
             if state is not None:
                 validate_state_path(state, "config_path", path)

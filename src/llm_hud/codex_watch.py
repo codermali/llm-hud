@@ -407,11 +407,15 @@ def watch_codex(
             cwd = os.getcwd()
         except OSError:
             cwd = None
-    columns = shutil.get_terminal_size((120, 24)).columns if display.interactive else None
     try:
         with client_factory(command, timeout=timeout) as client:
             while True:
                 payload = client.read_rate_limits(timeout=timeout)
+                columns = (
+                    shutil.get_terminal_size((120, 24)).columns
+                    if display.interactive
+                    else None
+                )
                 display.show(
                     render_rate_limits(
                         payload,

@@ -6,6 +6,7 @@ import json
 import math
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -20,9 +21,53 @@ from llm_hud.providers import (
 )
 
 
-# Keep in sync with llm_hud.runtime.LAUNCHER_STATE_NAME (pinned by a test);
-# importing the runtime module here would slow every render tick.
+# Keep in sync with llm_hud.runtime.LAUNCHER_STATE_NAME and
+# llm_hud.installer.MANAGED_LAUNCHER_MARKER; importing those modules here would
+# slow every render tick.
 _LAUNCHER_STATE_NAME = ".llm-hud-launcher-state.json"
+_MANAGED_LAUNCHER_MARKER = "# llm-hud-managed-launcher-v1"
+_LAUNCHER_BASENAMES = frozenset(
+    ("llm-hud", "llm-hud.exe", "llm-hud.cmd", "llm-hud.bat")
+)
+
+
+def _managed_launcher_target(path: Path) -> Path | None:
+    """If ``path`` is a managed sh launcher, return its target dispatcher/script."""
+    import shlex
+
+    try:
+        metadata = path.lstat()
+    except OSError:
+        return None
+    if (
+        stat.S_ISLNK(metadata.st_mode)
+        or not stat.S_ISREG(metadata.st_mode)
+        or metadata.st_size > 65536
+    ):
+        return None
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return None
+    if (
+        len(lines) != 3
+        or lines[0] != "#!/bin/sh"
+        or lines[1] != _MANAGED_LAUNCHER_MARKER
+    ):
+        return None
+    try:
+        args = shlex.split(lines[2], posix=True)
+    except ValueError:
+        return None
+    if (
+        len(args) == 6
+        and args[0] == "exec"
+        and args[2:4] == ["-I", "-B"]
+        and args[5] == "$@"
+        and args[4]
+    ):
+        return Path(args[4]).resolve(strict=False)
+    return None
 
 
 def _managed_launcher_path() -> str | None:
@@ -46,7 +91,22 @@ def _managed_launcher_path() -> str | None:
     path = Path(launcher)
     if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
         return None
+    target = _managed_launcher_target(path)
+    if target is not None and target != argv0.resolve(strict=False):
+        return None
     return str(path)
+
+
+def _matching_path_launcher(expected_script: Path) -> str | None:
+    """Return ``which('llm-hud')`` only if it is a managed wrapper for ``expected_script``."""
+    installed = shutil.which("llm-hud")
+    if not installed:
+        return None
+    installed_path = Path(installed)
+    target = _managed_launcher_target(installed_path)
+    if target is not None and target == expected_script.resolve(strict=False):
+        return installed
+    return None
 
 
 def _command_path() -> str:
@@ -56,10 +116,35 @@ def _command_path() -> str:
     managed = _managed_launcher_path()
     if managed:
         return managed
+
+    argv0 = Path(sys.argv[0]).expanduser()
+    if argv0.name.lower() in _LAUNCHER_BASENAMES and argv0.is_file():
+        matching = _matching_path_launcher(argv0)
+        return matching if matching is not None else str(argv0.resolve())
+
+    # Running `python -m llm_hud install` from a source tree or managed runtime
+    # must bind to THIS installation rather than a stale `llm-hud` on PATH.
+    module_root = Path(__file__).resolve().parents[2]
+    if (module_root / ".llm-hud-runtime.json").is_file():
+        stable_dispatcher = module_root.parent.parent / "bin" / "llm-hud"
+        if stable_dispatcher.is_file():
+            matching = _matching_path_launcher(stable_dispatcher)
+            return matching if matching is not None else str(stable_dispatcher)
+    checkout_launcher = module_root / "bin" / "llm-hud"
+    if checkout_launcher.is_file() and (module_root / "src" / "llm_hud").is_dir():
+        matching = _matching_path_launcher(checkout_launcher)
+        return matching if matching is not None else str(checkout_launcher)
+
+    sibling = shutil.which("llm-hud", path=str(Path(sys.executable).parent))
+    if sibling:
+        sibling_target = _managed_launcher_target(Path(sibling))
+        if sibling_target is None:
+            return sibling
+
     installed = shutil.which("llm-hud")
-    if installed:
+    if installed and _managed_launcher_target(Path(installed)) is None:
         return installed
-    return str(Path(sys.argv[0]).expanduser().resolve())
+    return str(argv0.resolve())
 
 
 def _selected(value: str, include_unavailable: bool = False):

@@ -349,6 +349,57 @@ class CommandPathTests(unittest.TestCase):
                 with mock.patch.object(sys, "argv", [str(dispatcher), "install"]):
                     self.assertNotEqual(_command_path(), str(launcher))
 
+    def test_checkout_install_ignores_stale_managed_launcher_on_path(self):
+        from llm_hud.cli import _command_path
+        from llm_hud.installer import managed_launcher_content
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stale_bin = root / "stale-bin"
+            stale_bin.mkdir()
+            old_runtime_dispatcher = root / "old-runtime" / "bin" / "llm-hud"
+            old_runtime_dispatcher.parent.mkdir(parents=True)
+            old_runtime_dispatcher.write_text("#!/usr/bin/env python3\n")
+            stale_launcher = stale_bin / "llm-hud"
+            stale_launcher.write_text(
+                managed_launcher_content(Path(sys.executable), old_runtime_dispatcher)
+            )
+            os.chmod(stale_launcher, 0o755)
+
+            checkout_bin = Path(__file__).resolve().parents[1] / "bin" / "llm-hud"
+            with Environment(
+                LLM_HUD_COMMAND_PATH=None,
+                PATH=f"{stale_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+            ):
+                # 1. `python3 bin/llm-hud install` binds to checkout_bin, not stale_launcher.
+                with mock.patch.object(sys, "argv", [str(checkout_bin), "install"]):
+                    self.assertEqual(_command_path(), str(checkout_bin.resolve()))
+                # 2. `python3 -m llm_hud install` also binds to checkout_bin.
+                main_py = (
+                    Path(__file__).resolve().parents[1]
+                    / "src"
+                    / "llm_hud"
+                    / "__main__.py"
+                )
+                with mock.patch.object(sys, "argv", [str(main_py), "install"]):
+                    self.assertEqual(_command_path(), str(checkout_bin.resolve()))
+
+            # 3. When the PATH launcher IS a managed checkout launcher targeting
+            # checkout_bin, _command_path() prefers that pinned launcher.
+            checkout_bin_dir = root / "checkout-bin"
+            checkout_bin_dir.mkdir()
+            matching_launcher = checkout_bin_dir / "llm-hud"
+            matching_launcher.write_text(
+                managed_launcher_content(Path(sys.executable), checkout_bin.resolve())
+            )
+            os.chmod(matching_launcher, 0o755)
+            with Environment(
+                LLM_HUD_COMMAND_PATH=None,
+                PATH=f"{checkout_bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+            ):
+                with mock.patch.object(sys, "argv", [str(checkout_bin), "install"]):
+                    self.assertEqual(_command_path(), str(matching_launcher))
+
 
 class UninstallCommandTests(unittest.TestCase):
     def test_conflict_exits_nonzero_and_forget_clears_state(self):

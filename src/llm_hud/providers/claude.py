@@ -35,6 +35,7 @@ from llm_hud.storage import (
     StateFileError,
     atomic_write_json,
     atomic_write_provider_state,
+    loads_json_strict,
     read_provider_state,
     read_text_snapshot,
     resolve_file_target,
@@ -88,7 +89,11 @@ def _matches_original(settings: dict[str, Any], state: dict[str, Any]) -> bool:
 
 
 def _recover_interrupted(
-    state_path: Path, journal_path: Path, settings: dict[str, Any]
+    state_path: Path,
+    journal_path: Path,
+    settings: dict[str, Any],
+    *,
+    settings_path: Path,
 ) -> None:
     """Recover an interrupted transaction from the live settings content."""
 
@@ -96,10 +101,18 @@ def _recover_interrupted(
         installed = _installed_status_line_from_state(state)
         return installed is not None and settings.get("statusLine") == installed
 
+    def config_matches_original(state: dict[str, Any]) -> bool:
+        return _matches_original(settings, state)
+
     recover_interrupted_transaction(
         state_path,
         journal_path,
         config_matches_installed,
+        config_matches_original=config_matches_original,
+        supported_schemas=STATE_SCHEMAS,
+        path_key="settings_path",
+        current_config_path=settings_path,
+        validate_state=_validate_installation_state,
         write_state=atomic_write_provider_state,
         restore_state=restore_provider_state,
     )
@@ -109,7 +122,7 @@ def _parse_renderer_command(
     command: object,
     *,
     provider_id: str = "claude",
-    allow_env_prefix: bool = False,
+    allow_self_variants: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...], str] | None:
     if not isinstance(command, str) or not command.strip():
         return None
@@ -118,35 +131,57 @@ def _parse_renderer_command(
     except ValueError:
         return None
     return parse_renderer_argv(
-        argv, provider_id, allow_env_prefix=allow_env_prefix
+        argv, provider_id, allow_self_variants=allow_self_variants
     )
 
 
 def _is_llm_hud_command(
     command: object, *, installed_command: object = None
 ) -> bool:
-    parsed = _parse_renderer_command(command, allow_env_prefix=True)
+    parsed = _parse_renderer_command(command)
     if parsed is None:
         return False
-    if isinstance(installed_command, str):
-        if command == installed_command:
-            return True
-        installed_parsed = _parse_renderer_command(installed_command)
-        if installed_parsed is not None and parsed[:2] == installed_parsed[:2]:
-            return True
+    if isinstance(installed_command, str) and command == installed_command:
+        return True
     _, _, name = parsed
     return is_recognized_launcher_name(name)
+
+
+def _is_unmodified_managed_status_line(
+    value: object, *, installed_command: object = None
+) -> bool:
+    if not isinstance(value, dict):
+        return False
+    if not _is_llm_hud_command(
+        value.get("command"), installed_command=installed_command
+    ):
+        return False
+    if not set(value).issubset({"type", "command", "refreshInterval"}):
+        return False
+    if value.get("type", "command") != "command":
+        return False
+    return (
+        value.get("refreshInterval", DEFAULT_REFRESH_INTERVAL)
+        == DEFAULT_REFRESH_INTERVAL
+    )
 
 
 def _is_any_llm_hud_render_command(
     command: object, *, installed_command: object = None
 ) -> bool:
-    if _is_llm_hud_command(command, installed_command=installed_command):
-        return True
-    other = _parse_renderer_command(
-        command, provider_id="agy", allow_env_prefix=True
-    )
-    return other is not None and is_recognized_launcher_name(other[2])
+    for pid in ("claude", "agy"):
+        parsed = _parse_renderer_command(
+            command, provider_id=pid, allow_self_variants=True
+        )
+        if parsed is None:
+            continue
+        if is_recognized_launcher_name(parsed[2]):
+            return True
+        if pid == "claude" and isinstance(installed_command, str):
+            installed_parsed = _parse_renderer_command(installed_command)
+            if installed_parsed is not None and parsed[:2] == installed_parsed[:2]:
+                return True
+    return False
 
 
 def _executable_problem(executable: str, label: str = "launcher") -> str | None:
@@ -196,7 +231,7 @@ def _load_settings_snapshot(
             f"Claude settings {path} begin with a UTF-8 byte order mark; "
             "save the file without a BOM and retry"
         )
-    payload = json.loads(text)
+    payload = loads_json_strict(text)
     if not isinstance(payload, dict):
         raise ValueError(f"Claude settings must be a JSON object: {path}")
     return payload, snapshot
@@ -595,7 +630,9 @@ class ClaudeProvider(TransactionalProvider):
 
         installed_command = _status_line_command(command_path)
         try:
-            _recover_interrupted(state_path, journal_path, settings)
+            _recover_interrupted(
+                state_path, journal_path, settings, settings_path=settings_path
+            )
             existing_state = read_provider_state(
                 state_path, supported_schemas=STATE_SCHEMAS
             )
@@ -605,7 +642,6 @@ class ClaudeProvider(TransactionalProvider):
         except (OSError, StateFileError) as error:
             return Result(self.id, "error", str(error))
         current = settings.get("statusLine")
-        current_command = current.get("command") if isinstance(current, dict) else None
 
         if existing_state is not None:
             previous_installed = _installed_status_line_from_state(existing_state)
@@ -619,11 +655,12 @@ class ClaudeProvider(TransactionalProvider):
             # revert); both are safe to configure from the saved original.
             original_present = bool(existing_state.get("original_present"))
             original_status_line = existing_state.get("original_status_line")
-        elif _is_llm_hud_command(
-            current_command, installed_command=installed_command
+        elif _is_unmodified_managed_status_line(
+            current, installed_command=installed_command
         ):
-            # Recognize our own renderer even under a custom launcher name so
-            # a reinstall after --forget cannot record it as the original.
+            # Recognize our own unmodified renderer even under a custom launcher
+            # name so a reinstall after --forget cannot record it as the original,
+            # while still preserving user-customized flags, padding, or intervals.
             original_present = False
             original_status_line = None
         else:
@@ -676,7 +713,9 @@ class ClaudeProvider(TransactionalProvider):
         except (OSError, json.JSONDecodeError, ValueError) as error:
             return Result(self.id, "error", str(error))
         try:
-            _recover_interrupted(state_path, journal_path, settings)
+            _recover_interrupted(
+                state_path, journal_path, settings, settings_path=settings_path
+            )
             state = read_provider_state(state_path, supported_schemas=STATE_SCHEMAS)
             if state is not None:
                 validate_state_path(state, "settings_path", settings_path)

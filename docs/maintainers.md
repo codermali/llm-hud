@@ -55,11 +55,11 @@ Windows 无法可靠保留 POSIX executable bit。runtime digest 只在 Windows 
 
 Claude、Codex、Antigravity（`agy`）与 Kiro（`kiro`）的安装状态记录原配置、安装后配置和 schema。安装/解除集成遵循以下原则：
 
-- 只修改受管字段，保留无关 JSON/TOML 内容和可保留的格式；
+- 只修改受管字段，保留无关 JSON/TOML 内容和可保留的格式（若 JSON 配置文件在任意层级包含重复键，与 TOML 一样拒绝解析与覆盖以防静默丢数据）；
 - provider 操作通过每个 state 文件的锁串行化 LLM HUD 自身操作；
 - 写 provider 配置前比较初始目标和内容，发现可观察到的外部改动时拒绝覆盖；
 - 普通跨平台文件系统没有让不合作的外部编辑器参与同一原子 CAS 的机制，因此不能宣称完全消除了最终检查到 `os.replace` 之间的竞争窗口；
-- transaction journal 用于恢复 LLM HUD 自身在 state/config 两步写入间发生的受控中断。
+- transaction journal 用于恢复 LLM HUD 自身在 state/config 两步写入间发生的受控中断；恢复前会先校验现有 state 与 journal 内 state 的 schema 版本和目标配置路径，遇到未来 schema 或配置目录已切换时一律 fail closed 并保留原状态与 journal。
 
 Claude 与 Antigravity 可能委托安装前已有的 status-line 命令，但该命令是不受信任的外部进程，必须保留超时、失败隔离与 `LLM_HUD_DELEGATING=1` 单层递归熔断（Antigravity 在连续失败 30 次后会停用自定义状态栏，因此委托超时必须小于其 5 秒上限）；Antigravity 启动时会自动剥离等于默认值的 `statusLine` 字段，状态比较必须兼容这一规范化结果。Codex TOML 修改保持 fail-closed：无法证明只改变目标字段时宁可拒绝写入。Kiro 只合并受管的 `usage`、`credits` 与 `sessionCredits` 状态栏布尔开关并保留非受管字段；Codex 与 Kiro 的中断 journal 恢复均按受管字段投影判定，确保中断后用户修改非受管字段不会导致原始恢复快照丢失。
 

@@ -124,6 +124,54 @@ class StateAbiTests(unittest.TestCase):
             for name in ("claude", "codex", "agy", "kiro"):
                 self.assertEqual((providers_dir / f"{name}.json").read_text(), future)
 
+    def test_stale_journal_never_deletes_or_overwrites_future_schema_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = root / "settings.json"
+            agy_settings = root / "agy-settings.json"
+            config = root / "config.toml"
+            kiro_config = root / "kiro-cli.json"
+            config.write_text("[tui]\n")
+            kiro_config.write_text("{}\n")
+            providers_dir = root / "state" / "providers"
+            providers_dir.mkdir(parents=True)
+            future = json.dumps({"schema": 99, "keep": "future-data"})
+            stale_journal = json.dumps(
+                {
+                    "schema": 1,
+                    "op": "uninstall",
+                    "previous_state": {"schema": 1},
+                    "pending_state": None,
+                }
+            )
+            for name in ("claude", "codex", "agy", "kiro"):
+                (providers_dir / f"{name}.json").write_text(future)
+                (providers_dir / f"{name}.journal.json").write_text(stale_journal)
+
+            with Environment(
+                LLM_HUD_CLAUDE_SETTINGS=str(settings),
+                LLM_HUD_CODEX_CONFIG=str(config),
+                LLM_HUD_AGY_SETTINGS=str(agy_settings),
+                LLM_HUD_KIRO_CONFIG=str(kiro_config),
+                LLM_HUD_STATE_DIR=str(root / "state"),
+            ):
+                results = (
+                    ClaudeProvider().uninstall(),
+                    ClaudeProvider().install("/opt/llm-hud"),
+                    CodexProvider().uninstall(),
+                    CodexProvider().install("ignored"),
+                    AgyProvider().uninstall(),
+                    AgyProvider().install("/opt/llm-hud"),
+                    KiroProvider().uninstall(),
+                    KiroProvider().install("ignored"),
+                )
+            for result in results:
+                self.assertEqual(result.status, "error", result.message)
+                self.assertIn("newer than supported", result.message)
+            for name in ("claude", "codex", "agy", "kiro"):
+                self.assertEqual((providers_dir / f"{name}.json").read_text(), future)
+                self.assertTrue((providers_dir / f"{name}.journal.json").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

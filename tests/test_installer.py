@@ -563,13 +563,21 @@ class InstallerRootSafetyTests(unittest.TestCase):
             install_dir = root / "runtime"
             launcher = root / "launcher-bin" / "llm-hud"
             launcher.parent.mkdir()
-            launcher.write_text("user command")
+            sentinel = root / "foreign-executed"
+            script = (
+                "#!/bin/sh\n"
+                f"printf ran > '{sentinel}'\n"
+                "echo 'llm-hud 0.1.0'\n"
+            )
+            launcher.write_text(script)
+            os.chmod(launcher, 0o755)
 
             result = run_installer(root, install_dir)
 
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("unmanaged launcher", result.stderr)
-            self.assertEqual(launcher.read_text(), "user command")
+            self.assertEqual(launcher.read_text(), script)
+            self.assertFalse(sentinel.exists(), "foreign launcher was executed")
             self.assertFalse((install_dir / "activation").exists())
 
     def test_paths_with_spaces_and_single_quotes_install_successfully(self):

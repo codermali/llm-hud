@@ -12,7 +12,10 @@ from llm_hud.paths import provider_journal_path, provider_state_path
 from llm_hud.storage import (
     ContentChangedError,
     ProviderLock,
+    StateFileError,
     read_provider_journal,
+    read_provider_state,
+    validate_state_path,
 )
 
 
@@ -43,7 +46,11 @@ def _is_python_executable(executable: str) -> bool:
     return bool(_PYTHON_NAME_RE.match(_basename(executable)))
 
 
-def _is_valid_render_tail(tail: list[str], provider_id: str) -> bool:
+def _is_valid_render_tail(
+    tail: list[str], provider_id: str, *, allow_flags: bool = False
+) -> bool:
+    if not allow_flags:
+        return tail == ["render", provider_id]
     if len(tail) < 2 or tail[0] != "render":
         return False
     rest = tail[1:]
@@ -56,11 +63,19 @@ def parse_renderer_argv(
     argv: list[str],
     provider_id: str,
     *,
-    allow_env_prefix: bool = False,
+    allow_self_variants: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...], str] | None:
-    """Return (executables, scripts, launcher_basename) for a valid render argv."""
+    """Return (executables, scripts, launcher_basename) for a render argv.
+
+    With ``allow_self_variants=False`` (the default), only the canonical command
+    shapes written by ``llm-hud install`` match so user-authored configurations
+    such as ``llm-hud render claude --no-color`` are preserved as originals and
+    restored on uninstall.  With ``allow_self_variants=True``, delegation
+    recognizes flags, ``python -m llm_hud``, and leading ``VAR=val`` prefixes so
+    rendering never recurses into itself.
+    """
     tokens = list(argv)
-    if allow_env_prefix:
+    if allow_self_variants:
         if tokens and _basename(tokens[0]).lower() in ("env", "env.exe"):
             tokens = tokens[1:]
         while tokens and _ENV_ASSIGNMENT_RE.match(tokens[0]):
@@ -69,7 +84,7 @@ def parse_renderer_argv(
         return None
     for index in range(1, len(tokens) - 1):
         if tokens[index] != "render" or not _is_valid_render_tail(
-            tokens[index:], provider_id
+            tokens[index:], provider_id, allow_flags=allow_self_variants
         ):
             continue
         prefix = tokens[:index]
@@ -78,6 +93,16 @@ def parse_renderer_argv(
             if not exe or exe.startswith("-"):
                 continue
             return (exe,), (), _basename(exe)
+        if not allow_self_variants:
+            if (
+                len(prefix) == 4
+                and prefix[1:3] == ["-I", "-B"]
+                and prefix[0]
+                and prefix[3]
+                and not prefix[3].startswith("-")
+            ):
+                return (prefix[0],), (prefix[3],), _basename(prefix[3])
+            continue
         if (
             len(prefix) >= 3
             and prefix[-2] == "-m"
@@ -134,51 +159,110 @@ def conflict_message(field: str) -> str:
     )
 
 
+def _validate_journaled_state(
+    candidate: dict[str, Any],
+    *,
+    label: str,
+    journal_path: Path,
+    supported_schemas: frozenset[int],
+    path_key: str,
+    current_config_path: Path,
+    validate_state: Callable[[dict[str, Any]], None],
+) -> None:
+    schema = candidate.get("schema")
+    if isinstance(schema, bool) or not isinstance(schema, int):
+        raise StateFileError(
+            f"installation journal {label} has no valid schema: {journal_path}"
+        )
+    if schema not in supported_schemas:
+        newest = max(supported_schemas)
+        if schema > newest:
+            detail = f"schema {schema} is newer than supported schema {newest}"
+        else:
+            detail = f"schema {schema} is not supported"
+        raise StateFileError(
+            f"installation journal {label} {journal_path} {detail}"
+        )
+    validate_state_path(candidate, path_key, current_config_path)
+    validate_state(candidate)
+
+
 def recover_interrupted_transaction(
     state_path: Path,
     journal_path: Path,
     config_matches_installed: Callable[[dict[str, Any]], bool],
     *,
+    config_matches_original: Callable[[dict[str, Any]], bool],
+    supported_schemas: frozenset[int],
+    path_key: str,
+    current_config_path: Path,
+    validate_state: Callable[[dict[str, Any]], None],
     write_state: Callable[[Path, Any], None],
     restore_state: Callable[[Path, dict[str, Any] | None], None],
 ) -> None:
     """Commit or roll back a provider transaction interrupted mid-write.
 
-    A journal exists only between the first and last write of an
-    install/uninstall; whether the configuration write completed — decided by
-    ``config_matches_installed`` against the journaled state — chooses the
-    direction, so recovery is idempotent under repeated crashes.  The state
-    writers are parameters for the same reason as in the transaction
-    functions: each provider module must stay the single seam through which
-    all of its state writes flow, recovery included.
+    Fail closed before touching disk whenever an existing state file or
+    journaled state carries an unsupported/future schema or targets a different
+    provider configuration path than ``current_config_path``.
     """
     journal = read_provider_journal(journal_path)
     if journal is None:
         return
+
+    existing_on_disk = read_provider_state(
+        state_path, supported_schemas=supported_schemas
+    )
+    if existing_on_disk is not None:
+        validate_state_path(existing_on_disk, path_key, current_config_path)
+        validate_state(existing_on_disk)
+
     previous = journal.get("previous_state")
     pending = journal.get("pending_state")
-    if journal.get("op") == "install" and isinstance(pending, dict):
+    op = journal.get("op")
+    if op == "install" and not isinstance(pending, dict):
+        raise StateFileError(
+            f"installation journal has no pending_state for install: {journal_path}"
+        )
+    if op == "uninstall" and not isinstance(previous, dict):
+        raise StateFileError(
+            f"installation journal has no previous_state for uninstall: {journal_path}"
+        )
+    for label, candidate in (("previous_state", previous), ("pending_state", pending)):
+        if isinstance(candidate, dict):
+            _validate_journaled_state(
+                candidate,
+                label=label,
+                journal_path=journal_path,
+                supported_schemas=supported_schemas,
+                path_key=path_key,
+                current_config_path=current_config_path,
+                validate_state=validate_state,
+            )
+
+    if op == "install":
+        assert isinstance(pending, dict)
         if config_matches_installed(pending):
-            # The configuration write completed: commit the pending state.
             write_state(state_path, pending)
-        else:
+        elif isinstance(previous, dict) and config_matches_installed(previous):
+            restore_state(state_path, previous)
+        elif config_matches_original(pending):
             restore_state(
                 state_path, previous if isinstance(previous, dict) else None
             )
-        journal_path.unlink(missing_ok=True)
-        return
-    if journal.get("op") == "uninstall" and isinstance(previous, dict):
-        if config_matches_installed(previous):
-            # The configuration restore never happened: abort the uninstall.
-            write_state(state_path, previous)
         else:
-            state_path.unlink(missing_ok=True)
+            # The install write landed and the user subsequently adjusted the
+            # live configuration (e.g. added padding): keep pending_state so
+            # the saved pre-install backup is never discarded.
+            write_state(state_path, pending)
         journal_path.unlink(missing_ok=True)
         return
-    # Unrecognizable journal content: roll back and rely on state healing.
-    restore_state(
-        state_path, previous if isinstance(previous, dict) else None
-    )
+
+    assert op == "uninstall" and isinstance(previous, dict)
+    if config_matches_original(previous) and not config_matches_installed(previous):
+        state_path.unlink(missing_ok=True)
+    else:
+        write_state(state_path, previous)
     journal_path.unlink(missing_ok=True)
 
 

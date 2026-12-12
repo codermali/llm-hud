@@ -286,7 +286,48 @@ source_version=$(
     "$source_root/src/llm_hud/_version.py" 2>/dev/null
 ) || source_version=""
 installed_version=""
-if [ -x "$launcher_path" ]; then
+# Verify that $launcher_path is our own managed launcher pointing at this
+# install root before executing it, so a foreign binary or script at the same
+# path is never invoked prior to the installer's ownership refusal.
+if [ -f "$launcher_path" ] && [ ! -L "$launcher_path" ] && [ -x "$launcher_path" ] &&
+  "$python_bin" -I -B -c '
+import pathlib
+import shlex
+import stat
+import sys
+
+launcher = pathlib.Path(sys.argv[1])
+expected_command = pathlib.Path(sys.argv[2])
+try:
+    meta = launcher.lstat()
+except OSError:
+    raise SystemExit(1)
+if stat.S_ISLNK(meta.st_mode) or not stat.S_ISREG(meta.st_mode) or meta.st_size > 65536:
+    raise SystemExit(1)
+try:
+    lines = launcher.read_text(encoding="utf-8").splitlines(keepends=True)
+except (OSError, UnicodeError):
+    raise SystemExit(1)
+if (
+    len(lines) != 3
+    or lines[0] != "#!/bin/sh\n"
+    or lines[1] != "# llm-hud-managed-launcher-v1\n"
+):
+    raise SystemExit(1)
+try:
+    args = shlex.split(lines[2], posix=True)
+except ValueError:
+    raise SystemExit(1)
+if (
+    len(args) != 6
+    or args[0] != "exec"
+    or args[2:4] != ["-I", "-B"]
+    or args[5] != "$@"
+    or not pathlib.Path(args[1]).is_absolute()
+    or pathlib.Path(args[4]) != expected_command
+):
+    raise SystemExit(1)
+' "$launcher_path" "$install_root/bin/llm-hud" 2>/dev/null; then
   installed_version=$("$launcher_path" --version 2>/dev/null | sed 's/^llm-hud //') || installed_version=""
 fi
 if [ -n "$installed_version" ] && [ -n "$source_version" ]; then
