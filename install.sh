@@ -134,7 +134,8 @@ if [ -z "$python_bin" ]; then
   exit 1
 fi
 # Resolve to an absolute path so the launcher does not depend on the caller's
-# PATH: Claude Code and Codex run the status line with a reduced environment.
+# PATH: Claude Code and Antigravity CLI run status-line commands with a reduced
+# environment.
 if ! python_bin=$(command -v "$python_bin"); then
   printf '%s\n' "llm-hud: no such Python interpreter: ${LLM_HUD_PYTHON:-$python_bin}" >&2
   exit 1

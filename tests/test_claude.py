@@ -21,6 +21,12 @@ from tests.support import Environment
 
 
 class ClaudeProviderTests(unittest.TestCase):
+    def test_persistent_metrics_include_context_and_quota(self):
+        self.assertEqual(
+            ClaudeProvider.capabilities.persistent_metrics,
+            ("model", "cwd", "context", "quota"),
+        )
+
     def test_non_finite_and_boolean_usage_values_are_ignored(self):
         for value in (True, False, math.nan, math.inf, -math.inf):
             with self.subTest(value=value):

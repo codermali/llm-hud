@@ -191,7 +191,11 @@ class RenderCommandTests(unittest.TestCase):
         for provider_id, raw in payloads.items():
             args = parser.parse_args(["render", provider_id, "--no-color"])
             for encoding in ("utf-8", "gbk", "cp1252"):
-                with self.subTest(provider=provider_id, encoding=encoding):
+                with (
+                    self.subTest(provider=provider_id, encoding=encoding),
+                    tempfile.TemporaryDirectory() as directory,
+                ):
+                    root = Path(directory)
                     # 1. In-process strict ANSI/GBK TextIOWrapper pipe.
                     raw_out = io.BytesIO()
                     pipe_stdout = io.TextIOWrapper(
@@ -199,6 +203,11 @@ class RenderCommandTests(unittest.TestCase):
                     )
                     fake_stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8")
                     with (
+                        Environment(
+                            LLM_HUD_STATE_DIR=str(root / "inproc-state"),
+                            LLM_HUD_AGY_SETTINGS=str(root / "agy.json"),
+                            LLM_HUD_CLAUDE_SETTINGS=str(root / "claude.json"),
+                        ),
                         mock.patch.object(sys, "stdin", fake_stdin),
                         mock.patch.object(sys, "stdout", pipe_stdout),
                     ):
@@ -208,31 +217,29 @@ class RenderCommandTests(unittest.TestCase):
                     self.assertIn("████████░░   76% used", decoded)
 
                     # 2. Subprocess with PYTHONIOENCODING=<encoding>:strict.
-                    with tempfile.TemporaryDirectory() as directory:
-                        root = Path(directory)
-                        env = os.environ.copy()
-                        env["PYTHONPATH"] = src_dir
-                        env["PYTHONUTF8"] = "0"
-                        env["PYTHONIOENCODING"] = f"{encoding}:strict"
-                        env["LLM_HUD_STATE_DIR"] = str(root / "state")
-                        env["LLM_HUD_AGY_SETTINGS"] = str(root / "agy.json")
-                        env["LLM_HUD_CLAUDE_SETTINGS"] = str(root / "claude.json")
-                        completed = subprocess.run(
-                            [
-                                sys.executable,
-                                "-m",
-                                "llm_hud",
-                                "render",
-                                provider_id,
-                                "--no-color",
-                            ],
-                            input=raw,
-                            env=env,
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE,
-                            timeout=15,
-                            check=False,
-                        )
+                    env = os.environ.copy()
+                    env["PYTHONPATH"] = src_dir
+                    env["PYTHONUTF8"] = "0"
+                    env["PYTHONIOENCODING"] = f"{encoding}:strict"
+                    env["LLM_HUD_STATE_DIR"] = str(root / "subproc-state")
+                    env["LLM_HUD_AGY_SETTINGS"] = str(root / "agy.json")
+                    env["LLM_HUD_CLAUDE_SETTINGS"] = str(root / "claude.json")
+                    completed = subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "llm_hud",
+                            "render",
+                            provider_id,
+                            "--no-color",
+                        ],
+                        input=raw,
+                        env=env,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        timeout=15,
+                        check=False,
+                    )
                     self.assertEqual(
                         completed.returncode,
                         0,
@@ -258,14 +265,22 @@ class RenderCommandTests(unittest.TestCase):
             def flush(self) -> None:
                 pass
 
-        legacy = StrictLegacyTextStream()
-        fake_stdin = io.TextIOWrapper(io.BytesIO(payloads["agy"]), encoding="utf-8")
-        args = parser.parse_args(["render", "agy", "--no-color"])
-        with (
-            mock.patch.object(sys, "stdin", fake_stdin),
-            mock.patch.object(sys, "stdout", legacy),
-        ):
-            self.assertEqual(args.handler(args), 0)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            legacy = StrictLegacyTextStream()
+            fake_stdin = io.TextIOWrapper(
+                io.BytesIO(payloads["agy"]), encoding="utf-8"
+            )
+            args = parser.parse_args(["render", "agy", "--no-color"])
+            with (
+                Environment(
+                    LLM_HUD_STATE_DIR=str(root / "state"),
+                    LLM_HUD_AGY_SETTINGS=str(root / "agy.json"),
+                ),
+                mock.patch.object(sys, "stdin", fake_stdin),
+                mock.patch.object(sys, "stdout", legacy),
+            ):
+                self.assertEqual(args.handler(args), 0)
         self.assertIn("76% used", b"".join(legacy.chunks).decode("cp1252"))
 
 

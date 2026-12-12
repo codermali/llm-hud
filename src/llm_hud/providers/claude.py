@@ -578,7 +578,7 @@ class ClaudeProvider(TransactionalProvider):
     command = "claude"
     capabilities = ProviderCapabilities(
         integration="command",
-        persistent_metrics=("model", "cwd", "quota"),
+        persistent_metrics=("model", "cwd", "context", "quota"),
     )
 
     def _install_locked(self, command_path: str) -> Result:

@@ -196,7 +196,7 @@ def command_watch(args: argparse.Namespace) -> int:
     if executable is None:
         print("codex CLI was not detected", file=sys.stderr)
         return 1
-    # Keep the App Server client out of Claude's status-line hot path.
+    # Keep the App Server client out of the Claude/Antigravity render hot path.
     from llm_hud.codex_watch import CodexWatchError, watch_codex
 
     try:

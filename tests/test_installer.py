@@ -117,6 +117,7 @@ def run_installer(
         text=True,
         timeout=20,
         check=False,
+        start_new_session=(os.name != "nt"),
     )
 
 

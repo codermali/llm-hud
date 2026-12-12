@@ -16,9 +16,9 @@ sh -n install.sh
 python3.9 bin/llm-hud providers
 ```
 
-涉及用户配置和安装状态的测试使用临时路径，不应修改本机真实的 Claude Code、Codex CLI、Antigravity CLI、Kiro CLI 或 Kimi CLI 配置。
+涉及用户配置和安装状态的测试使用临时路径（通过 `LLM_HUD_HOME`、`LLM_HUD_STATE_DIR`、`LLM_HUD_CLAUDE_SETTINGS`、`LLM_HUD_CODEX_CONFIG`、`LLM_HUD_AGY_SETTINGS`、`LLM_HUD_KIRO_CONFIG`、`LLM_HUD_<PROVIDER>_BIN` 与 `LLM_HUD_COMMAND_PATH` 隔离），不应修改本机真实的 Claude Code、Codex CLI、Antigravity CLI、Kiro CLI 或 Kimi CLI 配置。
 
-GitHub Actions 在 Linux 上覆盖 Python 3.9、3.11 和 3.14，在 macOS 上运行完整测试并用 Apple Command Line Tools 的 Python 3.9 做安装烟测，在原生 Windows 上覆盖 Python 3.9/3.13 的关键模块、安装失败恢复，以及通过 Git Bash 完成安装、升级、`doctor` 和解除集成。
+GitHub Actions 在 Linux 上覆盖 Python 3.9、3.11 和 3.14 单元测试、Python 3.8 拒绝运行守卫、wheel/sdist 发行包校验及 `curl | sh` 引导烟测；在 macOS 上用 Python 3.14 运行完整测试并在 `macos-15` 上用 Apple Command Line Tools 的 Python 3.9 做安装烟测；在原生 Windows 上覆盖 Python 3.9/3.13 的可移植核心模块与 CLI 管道编码测试、安装失败恢复，以及通过 Git Bash 完成安装、升级、`doctor` 和解除集成。
 
 ## 项目结构
 

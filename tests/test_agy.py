@@ -645,10 +645,17 @@ class AgyProviderTests(unittest.TestCase):
                 },
             }
         ).encode("utf-8")
-        self.assertEqual(
-            render(carbon_with_flash_only, color=False),
-            "Antigravity · gemini-4-carbon-high",
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with Environment(
+                LLM_HUD_STATE_DIR=str(root / "state"),
+                LLM_HUD_AGY_SETTINGS=str(root / "settings.json"),
+                COLUMNS=None,
+            ):
+                self.assertEqual(
+                    render(carbon_with_flash_only, color=False),
+                    "Antigravity · gemini-4-carbon-high",
+                )
 
         # Orchestrator with only a Flash bucket must also hide quota.
         orch_snap = snapshot_from_payload(

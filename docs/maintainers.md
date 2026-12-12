@@ -6,7 +6,7 @@
 
 托管安装由三个层次组成：
 
-1. PATH 中的外部启动器固定安装时选定的 Python，避免 Claude Code、Codex CLI 等精简环境改变解释器选择。
+1. PATH 中的外部启动器固定安装时选定的 Python，避免 Claude Code、Antigravity CLI 等精简环境改变解释器选择。在原生 Windows 上，Claude Code 通过 Git Bash 执行 `statusLine.command`（可直接运行 `#!/bin/sh` 启动器），而 Antigravity CLI 通过 `cmd /c` 执行命令，因此 `agy` 会从托管启动器解包出固定解释器与稳定入口（`call "<python.exe>" -I -B "<launcher>" render agy`），并按 `PATHEXT` 直接探测可执行文件；渲染输出直接向底层管道写入 UTF-8 字节，避免 Windows ANSI 代码页（如 `GBK`、`CP1252`）触发编码异常。
 2. 安装根目录中的稳定 dispatcher 和 `runtime_control.py` 读取 activation，验证目标 runtime，再把命令交给 active release。
 3. `versions/<release-id>` 保存不可变的版本化 runtime；activation 记录当前 active release。
 
@@ -41,9 +41,10 @@ activation v1 继续使用三字段磁盘格式。当前实现只使用 active �
 
 当前合同由 `tests/test_state_abi.py` 固定：
 
-- 兼容性基线是上一个发布版本 v0.5.0；
+- N-1 兼容性基线是上一个正式发布版本 v0.5.0（`PREVIOUS_RELEASE_WRITES` 包含 Claude schema 2 与 Codex schema 1）；
 - Claude 读取 schema 1、2，写 schema 2；
-- Codex、Antigravity（`agy`）与 Kiro（`kiro`）读取并写 schema 1；
+- Codex 读取并写 schema 1；
+- 当前树新增的 Antigravity（`agy`）与 Kiro（`kiro`）均读取并写 schema 1（位于 `CURRENT_WRITES`，首次正式发布后随基线推进写入 `PREVIOUS_RELEASE_WRITES`）；
 - provider transaction journal 使用 schema 1。
 
 每次发布后都要推进测试中的 `PREVIOUS_RELEASE_WRITES` 固定值，即使 schema 没有变化。提升当前写出 schema 时，应继续读取上一个正式版本写出的状态；未知的未来 schema 必须让 HUD 渲染热路径继续工作，同时让常规 `install`/`uninstall` 配置操作 fail closed 并保留原文件。显式的 `uninstall --forget` 是由用户决定放弃恢复记录的例外。
@@ -60,7 +61,7 @@ Claude、Codex、Antigravity（`agy`）与 Kiro（`kiro`）的安装状态记录
 - 普通跨平台文件系统没有让不合作的外部编辑器参与同一原子 CAS 的机制，因此不能宣称完全消除了最终检查到 `os.replace` 之间的竞争窗口；
 - transaction journal 用于恢复 LLM HUD 自身在 state/config 两步写入间发生的受控中断。
 
-Claude 与 Antigravity 可能委托安装前已有的 status-line 命令，但该命令是不受信任的外部进程，必须保留超时和失败隔离（Antigravity 在连续超时失败后会熔断自定义状态栏，因此委托超时必须小于其 5 秒上限）；Antigravity 启动时会自动剥离等于默认值的 `statusLine` 字段，状态比较必须兼容这一规范化结果。Codex TOML 修改保持 fail-closed：无法证明只改变目标字段时宁可拒绝写入。Kiro 只合并受管的 `usage`、`credits` 与 `sessionCredits` 状态栏布尔开关并保留非受管字段。
+Claude 与 Antigravity 可能委托安装前已有的 status-line 命令，但该命令是不受信任的外部进程，必须保留超时、失败隔离与 `LLM_HUD_DELEGATING=1` 单层递归熔断（Antigravity 在连续失败 30 次后会停用自定义状态栏，因此委托超时必须小于其 5 秒上限）；Antigravity 启动时会自动剥离等于默认值的 `statusLine` 字段，状态比较必须兼容这一规范化结果。Codex TOML 修改保持 fail-closed：无法证明只改变目标字段时宁可拒绝写入。Kiro 只合并受管的 `usage`、`credits` 与 `sessionCredits` 状态栏布尔开关并保留非受管字段；Codex 与 Kiro 的中断 journal 恢复均按受管字段投影判定，确保中断后用户修改非受管字段不会导致原始恢复快照丢失。
 
 ## 发布前检查
 
@@ -94,7 +95,7 @@ Claude 与 Antigravity 可能委托安装前已有的 status-line 命令，但�
 
 Release workflow 会再次核对 tag 与包版本，复用完整 test workflow，构建一次 `llm-hud.tar.gz`、带内嵌 tag 的 `install.sh` 和 `SHA256SUMS`，在 Linux 和原生 Windows Git Bash 中安装同一组资产，最后创建 GitHub Release。
 
-下载后可在临时目录复验：
+将三个发布资产（`llm-hud.tar.gz`、`install.sh` 与 `SHA256SUMS`）下载到同一临时目录后可复验：
 
 ```bash
 sha256sum --check SHA256SUMS

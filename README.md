@@ -4,7 +4,7 @@ LLM HUD 是面向 AI 编程 CLI 的轻量状态栏配置器：为 Claude Code �
 
 它默认不启动后台进程，也不跨工具收集或混用数据。`llm-hud watch codex` 是持续运行的前台命令，退出时会同时关闭它启动的 Codex App Server。这里的 HUD 指 CLI 会话底部的状态栏或独立终端里的额度面板，不是 iTerm2 状态栏、系统菜单栏或 Shell 提示符。
 
-> **本项目完全由大模型开发**：全部代码、测试与文档由 Anthropic Claude 与 OpenAI Codex 共同编写，人类维护者负责提出需求、审查结果与发布决策。
+> **本项目完全由大模型开发**：全部代码、测试与文档由 Anthropic Claude、OpenAI Codex 与 Google Antigravity（Gemini）共同编写，人类维护者负责提出需求、审查结果与发布决策。
 
 ## 效果预览
 
@@ -50,7 +50,7 @@ Codex · GPT-5.3-Codex-Spark · ~/projects/example
 
 它直接读取 Codex 当前账号返回的额度组，因此恢复的 5 小时窗口会自动出现；如果账号同时返回多个额度组，面板会分块显示。
 
-Antigravity CLI（`agy`）与 Claude Code 一样渲染双行图形 HUD，并根据当前选用的模型自动切换展示对应的额度组（如使用 Gemini 4 Carbon 时显示 Gemini 组额度，切换到 Claude 或 GPT 模型时自动显示第三方模型组额度）：
+Antigravity CLI（`agy`）与 Claude Code 共用同一双行图形 HUD 渲染器（同样支持颜色阈值、重置过期 `↻ pending` 与窄终端自适应裁剪；`·8m` 本地观测新鲜度标记仅用于 Claude Code），并根据当前选用的模型自动切换展示对应的额度组（如使用 Gemini 4 Carbon 时显示 Gemini 组额度，切换到 Claude 或 GPT 模型时自动显示第三方模型组额度）：
 
 ```text
 Antigravity · Gemini 4 Carbon high · ~/projects/example
@@ -128,7 +128,7 @@ LLM HUD 会在提交 provider 配置前再次检查可观察到的外部修改�
 | 目的 | 命令 |
 | --- | --- |
 | 检查工具与集成状态 | `llm-hud doctor` |
-| 查看检测到的工具 | `llm-hud providers` |
+| 查看受支持工具与检测状态 | `llm-hud providers` |
 | 重新配置所有已检测工具 | `llm-hud install` |
 | 配置一个工具 | `llm-hud install --provider claude`（或 `codex`、`agy`、`kiro`） |
 | 实时查看 Codex 图形额度 | `llm-hud watch codex` |
@@ -138,7 +138,7 @@ LLM HUD 会在提交 provider 配置前再次检查可观察到的外部修改�
 | 只恢复一个 provider | `llm-hud uninstall --provider claude`（或 `codex`、`agy`、`kiro`） |
 | 查看帮助或版本 | `llm-hud --help`、`llm-hud --version` |
 
-显式指定 `--provider` 时，即使对应 CLI 未被检测到，`llm-hud install` 也会照常写入该工具的配置文件，便于提前配置；不带 `--provider` 的 `llm-hud install` 只配置已检测到的工具。
+对托管配置型工具（`claude`、`codex`、`agy`、`kiro`）显式指定 `--provider` 时，即使对应 CLI 未被检测到，`llm-hud install` 也会照常写入该工具的配置文件，便于提前配置；`kimi` 仅做命令检测而不写配置文件；不带 `--provider` 的 `llm-hud install` 只配置已检测到的工具。
 
 `llm-hud uninstall` 的含义是解除集成：它恢复各 provider 接入前的配置，但不删除 LLM HUD 启动器、运行时或状态目录。当前没有完整删除程序的单一命令；如需彻底移除，请先执行 `llm-hud uninstall` 并确认 provider 配置已恢复，再删除默认的 `~/.local/bin/llm-hud` 文件、`~/.local/share/llm-hud` 目录和 `~/.config/llm-hud` 目录。使用自定义路径时，只删除 `${LLM_HUD_BIN_DIR}/llm-hud` 这个启动器文件，以及实际的 `LLM_HUD_INSTALL_DIR` 和 `LLM_HUD_STATE_DIR`；不要删除可能被其他程序共用的整个 bin 目录。
 
@@ -146,9 +146,9 @@ LLM HUD 会在提交 provider 配置前再次检查可观察到的外部修改�
 
 ### Claude Code
 
-Claude Code 把状态栏 JSON 交给 `llm-hud render claude`，LLM HUD 在本地读取模型、工作目录和可用的 `rate_limits` 窗口，不调用 provider API。两个额度窗口可能单独缺失，此时只显示存在的窗口。
+Claude Code 把状态栏 JSON 交给 `llm-hud render claude`，LLM HUD 在本地读取模型与推理强度、工作目录、`context_window` 上下文余量和可用的 `rate_limits` 窗口（并维护本地观测新鲜度缓存），不调用 provider API。两个额度窗口可能单独缺失，此时只显示存在的窗口。
 
-如果安装前已有自定义状态栏，LLM HUD 会保留其配置并尝试委托原命令；原命令能启动、在 5 秒内结束并产生输出时会显示该输出，解除集成时会恢复原配置。
+如果安装前已有非自身的自定义状态栏命令，LLM HUD 会保留其配置并尝试委托原命令（带单层递归保护，避免外部包装脚本回调自身形成循环）；原命令能启动、在 5 秒内结束并产生输出时会显示该输出，解除集成时会恢复原配置。
 
 Claude Code [1.0.71](https://code.claude.com/docs/en/changelog#1-0-71) 首次提供自定义状态栏，[2.1.80](https://code.claude.com/docs/en/changelog#2-1-80) 首次提供 `rate_limits`，[2.1.153](https://code.claude.com/docs/en/changelog#2-1-153) 首次提供 `COLUMNS` 和 `LINES`。字段定义以 [Claude Code 状态栏文档](https://code.claude.com/docs/en/statusline)为准。
 
@@ -167,7 +167,7 @@ status_line = [
 ]
 ```
 
-项目级 `.codex/config.toml` 或命令行选择的 profile 可能覆盖用户级配置，`doctor` 只检查用户级基础配置。这里使用的字段需要 Codex CLI [0.99.0](https://github.com/openai/codex/releases/tag/rust-v0.99.0) 或更高版本；当前定义以 [Codex 配置参考](https://developers.openai.com/codex/config-reference/)为准。
+项目级 `.codex/config.toml` 或命令行选择的 profile 可能覆盖用户级配置，`doctor` 只检查用户级基础配置。这里使用的字段需要 Codex CLI [0.99.0](https://github.com/openai/codex/releases/tag/rust-v0.99.0) 或更高版本；当前定义以 [Codex 配置参考](https://learn.chatgpt.com/docs/config-file/config-reference)为准。
 
 Codex 原生状态栏目前没有接入外部渲染器的入口，所以更完整的图形额度条由独立的前台命令提供：
 
@@ -181,9 +181,9 @@ llm-hud watch codex --once --no-color  # 输出一次，适合脚本
 
 ### Antigravity CLI (`agy`)
 
-Antigravity CLI 把会话状态 JSON 通过 `stdin` 交给 `llm-hud render agy`。LLM HUD 读取当前模型与推理强度、工作目录、`context_window` 上下文余量，以及 `quota` 中与当前模型所属配额组匹配的 `5h` 和 `7d`（`weekly`）窗口：使用 Gemini 4 Carbon / Neon / Hydrogen / Orchestrator 等模型时显示 `gemini-*` 配额桶，切换到 Claude 或 GPT 模型时自动显示 `3p-*` 配额桶。
+Antigravity CLI 把会话状态 JSON 通过 `stdin` 交给 `llm-hud render agy`。LLM HUD 读取当前模型与推理强度、工作目录、`context_window` 上下文余量，以及 `quota` 中与当前模型匹配的 `5h` 和 `7d`（`weekly`）窗口：使用 Gemini 4 Carbon / Neon / Hydrogen / Argon / Orchestrator 等模型时显示 `gemini-*` 配额桶，切换到 Claude、GPT 或 `o1`/`o3`/`o4` 模型时自动显示 `3p-*` 配额桶；当配额桶已停用、不可用或无法明确判定归属时自动隐藏对应窗口，不跨模型借用数字。
 
-Antigravity CLI 启动时会规范化重写 `settings.json` 并省略等于默认值的字段，LLM HUD 会识别这一规范化形式而不会误报冲突。若安装前已有启用状态的自定义 `statusLine` 命令，LLM HUD 会在 3.5 秒超时预算内尝试委托执行并在解除集成时完整还原。完整账户配额明细也可使用 `agy usage` 或会话内的 `/usage` 查看。
+Antigravity CLI 启动时会规范化重写 `settings.json` 并省略等于默认值的字段，LLM HUD 会识别这一规范化形式而不会误报冲突。若安装前已有启用状态的非自身自定义 `statusLine` 命令，LLM HUD 会在 3.5 秒超时预算与单层递归保护下尝试委托执行，并在解除集成时完整还原。完整账户配额明细也可使用 `agy usage` 或会话内的 `/usage` 查看。
 
 ### Kiro CLI (`kiro-cli`)
 
@@ -204,7 +204,7 @@ LLM HUD 通过探测 `kiro-cli`（而非 Kiro 桌面 IDE 的 `kiro` 命令）识
 }
 ```
 
-用户此前或之后在 `/settings display` 中开启的其他非受管状态栏字段（如 `date`、`time`）会被保留；项目级 `.kiro/settings/cli.json` 可能在对应工作区覆盖全局配置，`doctor` 只检查用户全局配置。
+用户此前或之后在 `/settings display` 中开启的其他非受管状态栏字段（如 `date`、`time`）会被保留；其中 `usage` 与 `credits` 由 Kiro CLI 在有额度上限的套餐（limited plans）下展示。项目级 `.kiro/settings/cli.json` 可能在对应工作区覆盖全局配置，`doctor` 只检查用户全局配置。
 
 ### Kimi CLI
 
@@ -258,6 +258,7 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 | `LLM_HUD_HOME` | provider 配置查找、默认状态目录和 HUD 路径缩写使用的 home | 当前用户 home；不改变 Shell 安装器从 `$HOME` 推导的运行时和启动器目录 |
 | `LLM_HUD_TARBALL_URL` | 自定义源码包地址 | 与安装脚本同版本的 GitHub Release 包 |
 | `LLM_HUD_CHECKSUM_URL` | 自定义 SHA-256 清单 | 默认包使用同一 Release 的清单；自定义 tarball 时必须显式设置，否则跳过校验 |
+| `NO_COLOR` | 非空时禁用 `render` 与 `watch` 的 ANSI 颜色输出 | 未设置或为空时按终端/默认策略输出颜色（也可传 `--no-color`） |
 
 自定义 tarball 时应同时提供对应的 checksum URL；否则不会执行 SHA-256 校验。
 
