@@ -12,18 +12,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from llm_hud.providers import claude, codex
+from llm_hud.providers import agy, claude, codex, kiro
+from llm_hud.providers.agy import AgyProvider, render as render_agy
 from llm_hud.providers.claude import ClaudeProvider, render
 from llm_hud.providers.codex import CodexProvider
+from llm_hud.providers.kiro import KiroProvider
 from llm_hud.storage import JOURNAL_SCHEMAS
 from tests.support import Environment
 
 
-# Schemas written by the previous release (v0.4.3), plus the schemas written by
+# Schemas written by the previous release (v0.5.0), plus the schemas written by
 # the current tree. Advance these pins after every release: the current runtime
 # must continue to read N-1 state during an upgrade.
 PREVIOUS_RELEASE_WRITES = {"claude": 2, "codex": 1}
-CURRENT_WRITES = {"claude": 2, "codex": 1}
+CURRENT_WRITES = {"claude": 2, "codex": 1, "agy": 1, "kiro": 1}
 
 
 class StateAbiTests(unittest.TestCase):
@@ -31,6 +33,12 @@ class StateAbiTests(unittest.TestCase):
         for provider_id, module in (("claude", claude), ("codex", codex)):
             self.assertIn(
                 PREVIOUS_RELEASE_WRITES[provider_id],
+                module.STATE_SCHEMAS,
+                provider_id,
+            )
+        for provider_id, module in (("agy", agy), ("kiro", kiro)):
+            self.assertIn(
+                CURRENT_WRITES[provider_id],
                 module.STATE_SCHEMAS,
                 provider_id,
             )
@@ -44,10 +52,14 @@ class StateAbiTests(unittest.TestCase):
             with Environment(
                 LLM_HUD_CLAUDE_SETTINGS=str(root / "settings.json"),
                 LLM_HUD_CODEX_CONFIG=str(config),
+                LLM_HUD_AGY_SETTINGS=str(root / "agy-settings.json"),
+                LLM_HUD_KIRO_CONFIG=str(root / "kiro-cli.json"),
                 LLM_HUD_STATE_DIR=str(root / "state"),
             ):
                 ClaudeProvider().install("/opt/llm-hud")
                 CodexProvider().install("ignored")
+                AgyProvider().install("/opt/llm-hud")
+                KiroProvider().install("ignored")
             providers_dir = root / "state" / "providers"
             for provider_id, schema in CURRENT_WRITES.items():
                 written = json.loads(
@@ -57,39 +69,60 @@ class StateAbiTests(unittest.TestCase):
 
     def test_future_schema_state_keeps_render_alive_and_blocks_writes(self):
         original_config = '[tui]\nstatus_line = ["current-dir"]\n'
+        original_kiro = '{"chat.defaultModel": "claude-sonnet-4.6"}\n'
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             settings = root / "settings.json"
+            agy_settings = root / "agy-settings.json"
             config = root / "config.toml"
+            kiro_config = root / "kiro-cli.json"
             config.write_text(original_config)
+            kiro_config.write_text(original_kiro)
             providers_dir = root / "state" / "providers"
             providers_dir.mkdir(parents=True)
             future = json.dumps({"schema": 99})
-            (providers_dir / "claude.json").write_text(future)
-            (providers_dir / "codex.json").write_text(future)
+            for name in ("claude", "codex", "agy", "kiro"):
+                (providers_dir / f"{name}.json").write_text(future)
             with Environment(
                 LLM_HUD_CLAUDE_SETTINGS=str(settings),
                 LLM_HUD_CODEX_CONFIG=str(config),
+                LLM_HUD_AGY_SETTINGS=str(agy_settings),
+                LLM_HUD_KIRO_CONFIG=str(kiro_config),
                 LLM_HUD_STATE_DIR=str(root / "state"),
                 COLUMNS=None,
             ):
                 # The hot path must stay alive on state it cannot read.
                 output = render(b'{"model":{"display_name":"Opus"}}', color=False)
                 self.assertEqual(output, "Claude · Opus")
+                agy_output = render_agy(
+                    b'{"model":{"display_name":"Gemini 4 Carbon"}}', color=False
+                )
+                self.assertEqual(agy_output, "Antigravity · Gemini 4 Carbon")
 
                 claude_result = ClaudeProvider().uninstall()
                 codex_result = CodexProvider().uninstall()
+                agy_result = AgyProvider().uninstall()
+                kiro_result = KiroProvider().uninstall()
                 configured, detail = ClaudeProvider().configured()
+                agy_configured, agy_detail = AgyProvider().configured()
+                kiro_configured, kiro_detail = KiroProvider().configured()
 
-            for result in (claude_result, codex_result):
+            for result in (claude_result, codex_result, agy_result, kiro_result):
                 self.assertEqual(result.status, "error")
                 self.assertIn("newer than supported", result.message)
-            self.assertFalse(configured)
-            self.assertIn("newer than supported", detail)
+            for is_cfg, cfg_detail in (
+                (configured, detail),
+                (agy_configured, agy_detail),
+                (kiro_configured, kiro_detail),
+            ):
+                self.assertFalse(is_cfg)
+                self.assertIn("newer than supported", cfg_detail)
             self.assertFalse(settings.exists())
+            self.assertFalse(agy_settings.exists())
             self.assertEqual(config.read_text(), original_config)
-            self.assertEqual((providers_dir / "claude.json").read_text(), future)
-            self.assertEqual((providers_dir / "codex.json").read_text(), future)
+            self.assertEqual(kiro_config.read_text(), original_kiro)
+            for name in ("claude", "codex", "agy", "kiro"):
+                self.assertEqual((providers_dir / f"{name}.json").read_text(), future)
 
 
 if __name__ == "__main__":

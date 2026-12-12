@@ -692,6 +692,45 @@ class CodexProviderTests(unittest.TestCase):
             self.assertFalse(configured)
             self.assertIn("newer than supported", detail)
 
+    def test_interrupted_install_plus_unmanaged_item_restores_original(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "config.toml"
+            config.write_text('[tui]\nstatus_line = ["current-dir"]\n')
+            state_dir = root / "state" / "providers"
+            journal_path = state_dir / "codex.journal.json"
+            real_unlink = Path.unlink
+
+            def fail_journal_cleanup(self_path: Path, *args, **kwargs) -> None:
+                if self_path == journal_path:
+                    raise OSError("simulated crash before journal cleanup")
+                real_unlink(self_path, *args, **kwargs)
+
+            with Environment(
+                LLM_HUD_CODEX_CONFIG=str(config),
+                LLM_HUD_STATE_DIR=str(root / "state"),
+            ):
+                provider = CodexProvider()
+                with mock.patch.object(
+                    Path, "unlink", autospec=True, side_effect=fail_journal_cleanup
+                ):
+                    self.assertEqual(provider.install("ignored").status, "installed")
+                self.assertTrue(journal_path.is_file())
+
+                config.write_text(
+                    set_array(
+                        config.read_text(),
+                        "tui",
+                        "status_line",
+                        [*HUD_ITEMS, "git-branch"],
+                    )
+                )
+                uninstalled = provider.uninstall()
+                self.assertEqual(uninstalled.status, "uninstalled", uninstalled.message)
+                self.assertEqual(status_line(config), ["current-dir", "git-branch"])
+                self.assertFalse(journal_path.exists())
+                self.assertFalse((state_dir / "codex.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

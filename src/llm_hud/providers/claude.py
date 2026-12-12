@@ -19,10 +19,13 @@ from llm_hud.paths import (
     provider_state_path,
 )
 from llm_hud.providers.base import (
+    DELEGATION_ENV_VAR,
     ProviderCapabilities,
     Result,
     TransactionalProvider,
     conflict_message,
+    is_recognized_launcher_name,
+    parse_renderer_argv,
     recover_interrupted_transaction,
     run_install_transaction,
     run_uninstall_transaction,
@@ -102,44 +105,80 @@ def _recover_interrupted(
     )
 
 
-def _command_argv(command: object) -> tuple[str, str, str] | None:
-    if not isinstance(command, str):
+def _parse_renderer_command(
+    command: object,
+    *,
+    provider_id: str = "claude",
+    allow_env_prefix: bool = False,
+) -> tuple[tuple[str, ...], tuple[str, ...], str] | None:
+    if not isinstance(command, str) or not command.strip():
         return None
     try:
         argv = shlex.split(command)
     except ValueError:
         return None
-    if len(argv) != 3 or argv[1:] != ["render", "claude"]:
-        return None
-    return argv[0], argv[1], argv[2]
+    return parse_renderer_argv(
+        argv, provider_id, allow_env_prefix=allow_env_prefix
+    )
 
 
 def _is_llm_hud_command(
     command: object, *, installed_command: object = None
 ) -> bool:
-    argv = _command_argv(command)
-    if argv is None:
+    parsed = _parse_renderer_command(command, allow_env_prefix=True)
+    if parsed is None:
         return False
-    if isinstance(installed_command, str) and command == installed_command:
+    if isinstance(installed_command, str):
+        if command == installed_command:
+            return True
+        installed_parsed = _parse_renderer_command(installed_command)
+        if installed_parsed is not None and parsed[:2] == installed_parsed[:2]:
+            return True
+    _, _, name = parsed
+    return is_recognized_launcher_name(name)
+
+
+def _is_any_llm_hud_render_command(
+    command: object, *, installed_command: object = None
+) -> bool:
+    if _is_llm_hud_command(command, installed_command=installed_command):
         return True
-    return Path(argv[0]).name == "llm-hud"
+    other = _parse_renderer_command(
+        command, provider_id="agy", allow_env_prefix=True
+    )
+    return other is not None and is_recognized_launcher_name(other[2])
+
+
+def _executable_problem(executable: str, label: str = "launcher") -> str | None:
+    if os.sep not in executable and (os.altsep is None or os.altsep not in executable):
+        resolved = shutil.which(executable)
+        return None if resolved is not None else f"{label} is not on PATH: {executable}"
+    path = Path(executable).expanduser()
+    if not path.exists():
+        return f"{label} does not exist: {path}"
+    if not path.is_file():
+        return f"{label} is not a regular file: {path}"
+    if not os.access(path, os.X_OK):
+        return f"{label} is not executable: {path}"
+    return None
 
 
 def _launcher_problem(command: object) -> str | None:
-    argv = _command_argv(command)
-    if argv is None:
+    parsed = _parse_renderer_command(command)
+    if parsed is None:
         return "statusLine command is not a valid LLM HUD renderer command"
-    executable = argv[0]
-    if os.sep not in executable and (os.altsep is None or os.altsep not in executable):
-        resolved = shutil.which(executable)
-        return None if resolved is not None else f"launcher is not on PATH: {executable}"
-    path = Path(executable).expanduser()
-    if not path.exists():
-        return f"launcher does not exist: {path}"
-    if not path.is_file():
-        return f"launcher is not a regular file: {path}"
-    if not os.access(path, os.X_OK):
-        return f"launcher is not executable: {path}"
+    executables, scripts, _ = parsed
+    for index, executable in enumerate(executables):
+        label = "Python interpreter" if scripts and index == 0 else "launcher"
+        problem = _executable_problem(executable, label)
+        if problem is not None:
+            return problem
+    for script in scripts:
+        path = Path(script).expanduser()
+        if not path.exists():
+            return f"launcher does not exist: {path}"
+        if not path.is_file():
+            return f"launcher is not a regular file: {path}"
     return None
 
 
@@ -216,7 +255,7 @@ def _validate_installation_state(state: dict[str, Any]) -> None:
     installed = _installed_status_line_from_state(state)
     if installed is None:
         raise StateFileError("installation state is incomplete")
-    if _command_argv(state.get("installed_command")) is None:
+    if _parse_renderer_command(state.get("installed_command")) is None:
         raise StateFileError("installation state has an invalid installed_command")
     if state["schema"] == 2 and (
         installed.get("type") != "command"
@@ -456,6 +495,8 @@ def _kill_delegated(process: subprocess.Popen) -> None:
 
 
 def _delegate_output(raw: bytes, state: dict[str, Any], timeout: float = 5.0) -> str:
+    if os.environ.get(DELEGATION_ENV_VAR):
+        return ""
     original = state.get("original_status_line")
     if not isinstance(original, dict):
         return ""
@@ -463,7 +504,7 @@ def _delegate_output(raw: bytes, state: dict[str, Any], timeout: float = 5.0) ->
     if (
         not isinstance(command, str)
         or not command
-        or _is_llm_hud_command(
+        or _is_any_llm_hud_render_command(
             command, installed_command=state.get("installed_command")
         )
     ):
@@ -478,6 +519,8 @@ def _delegate_output(raw: bytes, state: dict[str, Any], timeout: float = 5.0) ->
         delegated_command = [bash, "-c", command]
         use_shell = False
         extra = {}
+    child_env = os.environ.copy()
+    child_env[DELEGATION_ENV_VAR] = "1"
     try:
         process = subprocess.Popen(
             delegated_command,
@@ -485,6 +528,7 @@ def _delegate_output(raw: bytes, state: dict[str, Any], timeout: float = 5.0) ->
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
+            env=child_env,
             **extra,
         )
     except OSError:
@@ -523,7 +567,7 @@ def render(raw: bytes, color: bool | None = None) -> str:
         if state is not None:
             validate_state_path(state, "settings_path", claude_settings_path())
             _validate_installation_state(state)
-    except StateFileError:
+    except (OSError, RuntimeError, ValueError):
         state = None
     delegated = _delegate_output(raw, state or {})
     return f"{delegated}\n{footer}" if delegated else footer
@@ -691,13 +735,16 @@ class ClaudeProvider(TransactionalProvider):
         return Result(self.id, "uninstalled", f"restored {settings_path}")
 
     def configured(self) -> tuple[bool, str]:
-        path = claude_settings_path()
-        problem = self._interrupted_journal_problem()
+        try:
+            path = claude_settings_path()
+            problem = self._interrupted_journal_problem()
+        except (OSError, RuntimeError) as error:
+            return False, str(error)
         if problem is not None:
             return False, problem
         try:
             settings = _load_settings(path)
-        except (OSError, json.JSONDecodeError, ValueError) as error:
+        except (OSError, RuntimeError, json.JSONDecodeError, ValueError) as error:
             return False, str(error)
         value = settings.get("statusLine")
         command = value.get("command") if isinstance(value, dict) else None
@@ -708,7 +755,7 @@ class ClaudeProvider(TransactionalProvider):
             if state is not None:
                 validate_state_path(state, "settings_path", path)
                 _validate_installation_state(state)
-        except StateFileError as error:
+        except (OSError, RuntimeError, StateFileError) as error:
             return False, str(error)
 
         installed_command = state.get("installed_command") if state is not None else None

@@ -9,7 +9,10 @@ Produce an isolated install first, e.g.:
     LLM_HUD_STATE_DIR=/tmp/hud/state \
     LLM_HUD_CLAUDE_SETTINGS=/tmp/hud/claude.json \
     LLM_HUD_CODEX_CONFIG=/tmp/hud/codex.toml \
-    LLM_HUD_CLAUDE_BIN=python3 ./install.sh
+    LLM_HUD_AGY_SETTINGS=/tmp/hud/agy.json \
+    LLM_HUD_KIRO_CONFIG=/tmp/hud/kiro.json \
+    LLM_HUD_CLAUDE_BIN=python3 LLM_HUD_CODEX_BIN= LLM_HUD_AGY_BIN= \
+    LLM_HUD_KIRO_BIN= LLM_HUD_KIMI_BIN= ./install.sh
 
 This script measures the complete launcher-to-render path. It does not split
 interpreter startup, stable-control validation, imports, or rendering. Compare

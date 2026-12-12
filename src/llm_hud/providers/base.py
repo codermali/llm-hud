@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from llm_hud.paths import provider_journal_path, provider_state_path
@@ -18,6 +19,88 @@ from llm_hud.storage import (
 RESULT_STATUSES = frozenset(
     ("installed", "uninstalled", "skipped", "builtin", "conflict", "forgotten", "error")
 )
+
+# Exported into delegated user status-line commands so a wrapper script that
+# calls back into `llm-hud render` stops at depth 1 instead of fork-looping.
+DELEGATION_ENV_VAR = "LLM_HUD_DELEGATING"
+
+_LAUNCHER_NAMES = frozenset(
+    ("llm-hud", "llm-hud.exe", "llm-hud.cmd", "llm-hud.bat", "llm-hud-dispatcher")
+)
+_PYTHON_SHORT_FLAGS = frozenset(("-I", "-B", "-u", "-E", "-s", "-S", "-O", "-OO"))
+_PYTHON_NAME_RE = re.compile(
+    r"^(?:python(?:\d+(?:\.\d+)*)?|py)(?:\.(?:exe|cmd|bat))?$",
+    re.IGNORECASE,
+)
+_ENV_ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
+
+
+def _basename(path: str) -> str:
+    return PurePosixPath(path.replace("\\", "/")).name
+
+
+def _is_python_executable(executable: str) -> bool:
+    return bool(_PYTHON_NAME_RE.match(_basename(executable)))
+
+
+def _is_valid_render_tail(tail: list[str], provider_id: str) -> bool:
+    if len(tail) < 2 or tail[0] != "render":
+        return False
+    rest = tail[1:]
+    return rest.count(provider_id) == 1 and all(
+        arg in (provider_id, "--no-color") for arg in rest
+    )
+
+
+def parse_renderer_argv(
+    argv: list[str],
+    provider_id: str,
+    *,
+    allow_env_prefix: bool = False,
+) -> tuple[tuple[str, ...], tuple[str, ...], str] | None:
+    """Return (executables, scripts, launcher_basename) for a valid render argv."""
+    tokens = list(argv)
+    if allow_env_prefix:
+        if tokens and _basename(tokens[0]).lower() in ("env", "env.exe"):
+            tokens = tokens[1:]
+        while tokens and _ENV_ASSIGNMENT_RE.match(tokens[0]):
+            tokens = tokens[1:]
+    if len(tokens) < 3:
+        return None
+    for index in range(1, len(tokens) - 1):
+        if tokens[index] != "render" or not _is_valid_render_tail(
+            tokens[index:], provider_id
+        ):
+            continue
+        prefix = tokens[:index]
+        if len(prefix) == 1:
+            exe = prefix[0]
+            if not exe or exe.startswith("-"):
+                continue
+            return (exe,), (), _basename(exe)
+        if (
+            len(prefix) >= 3
+            and prefix[-2] == "-m"
+            and prefix[-1] in ("llm_hud", "llm_hud.cli")
+            and _is_python_executable(prefix[0])
+            and all(flag in _PYTHON_SHORT_FLAGS for flag in prefix[1:-2])
+        ):
+            return (prefix[0],), (), "llm-hud"
+        if len(prefix) >= 2:
+            exe = prefix[0]
+            py_flags = prefix[1:-1]
+            script = prefix[-1]
+            if not exe or not script or script.startswith("-"):
+                continue
+            if all(flag in _PYTHON_SHORT_FLAGS for flag in py_flags) and (
+                py_flags == ["-I", "-B"] or _is_python_executable(exe)
+            ):
+                return (exe,), (script,), _basename(script)
+    return None
+
+
+def is_recognized_launcher_name(name: str) -> bool:
+    return name.lower() in _LAUNCHER_NAMES
 
 
 @dataclass(frozen=True)
@@ -214,10 +297,10 @@ class Provider:
 
     def forget(self) -> Result:
         """Abandon saved installation state without touching provider config."""
-        path = provider_state_path(self.id)
-        journal_path = provider_journal_path(self.id)
         journal_removed = False
         try:
+            path = provider_state_path(self.id)
+            journal_path = provider_journal_path(self.id)
             with ProviderLock(path):
                 try:
                     journal_path.unlink()
@@ -234,7 +317,7 @@ class Provider:
                     "no installation state",
                 )
             return Result(self.id, "skipped", "no installation state")
-        except OSError as error:
+        except (OSError, RuntimeError) as error:
             return Result(self.id, "error", str(error))
         if journal_removed:
             return Result(
@@ -260,7 +343,7 @@ class TransactionalProvider(Provider):
         try:
             with ProviderLock(provider_state_path(self.id)):
                 return self._install_locked(command_path)
-        except OSError as error:
+        except (OSError, RuntimeError) as error:
             return Result(self.id, "error", str(error))
 
     def _install_locked(self, command_path: str) -> Result:
@@ -270,7 +353,7 @@ class TransactionalProvider(Provider):
         try:
             with ProviderLock(provider_state_path(self.id)):
                 return self._uninstall_locked()
-        except OSError as error:
+        except (OSError, RuntimeError) as error:
             return Result(self.id, "error", str(error))
 
     def _uninstall_locked(self) -> Result:

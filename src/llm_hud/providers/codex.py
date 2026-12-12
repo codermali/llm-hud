@@ -105,14 +105,30 @@ def _restore_items(current: list[str], state: dict[str, Any]) -> list[str] | Non
     return [*original, *extras]
 
 
+def _managed_differs_from_original(
+    present: bool, items: list[str], state: dict[str, Any]
+) -> bool:
+    original = state.get("original_items")
+    orig_present = state.get("original_present")
+    if not isinstance(original, list) or not isinstance(orig_present, bool):
+        return False
+    managed = set(HUD_ITEMS)
+    current_managed = [item for item in items if item in managed] if present else []
+    original_managed = (
+        [item for item in original if item in managed] if orig_present else []
+    )
+    return current_managed != original_managed
+
+
 def _recover_interrupted(
     state_path: Path, journal_path: Path, present: bool, items: list[str]
 ) -> None:
     """Recover an interrupted transaction from the live config content."""
 
     def config_matches_installed(state: dict[str, Any]) -> bool:
-        installed = state.get("installed_items")
-        return present and isinstance(installed, list) and items == installed
+        return (
+            present and _restore_items(items, state) is not None
+        ) or _managed_differs_from_original(present, items, state)
 
     recover_interrupted_transaction(
         state_path,
@@ -312,14 +328,17 @@ class CodexProvider(TransactionalProvider):
         return Result(self.id, "uninstalled", f"restored {path}")
 
     def configured(self) -> tuple[bool, str]:
-        path = codex_config_path()
-        problem = self._interrupted_journal_problem()
+        try:
+            path = codex_config_path()
+            problem = self._interrupted_journal_problem()
+        except (OSError, RuntimeError) as error:
+            return False, str(error)
         if problem is not None:
             return False, problem
         try:
             _, parsed = _load_config()
             _, items = _status_line(parsed)
-        except (OSError, tomllib.TOMLDecodeError, ValueError) as error:
+        except (OSError, RuntimeError, tomllib.TOMLDecodeError, ValueError) as error:
             return False, str(error)
         try:
             state = read_provider_state(
@@ -328,7 +347,7 @@ class CodexProvider(TransactionalProvider):
             if state is not None:
                 validate_state_path(state, "config_path", path)
                 _validate_installation_state(state)
-        except StateFileError as error:
+        except (OSError, RuntimeError, StateFileError) as error:
             return False, str(error)
         detail = (
             f"{path}; checked base user config only; project .codex/config.toml "

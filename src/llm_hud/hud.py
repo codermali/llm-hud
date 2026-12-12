@@ -84,9 +84,13 @@ def _compact_path(value: str | None) -> str | None:
     # the host's concrete Path first would turn `/home/...` into `\home\...`
     # on Windows before the pure-path comparison below.
     home_override = os.environ.get("LLM_HUD_HOME")
-    home_value = (
-        os.path.expanduser(home_override) if home_override else str(home_dir())
-    )
+    if home_override:
+        home_value: str | None = os.path.expanduser(home_override)
+    else:
+        try:
+            home_value = str(home_dir())
+        except (OSError, RuntimeError, ValueError, KeyError):
+            home_value = None
 
     # cwd is upstream data, so its syntax need not match the host running the HUD
     # (tests, remote sessions, and WSL can all cross that boundary). Pure paths let
@@ -97,12 +101,16 @@ def _compact_path(value: str | None) -> str | None:
         path_type = PureWindowsPath
     elif path_value.startswith("/"):
         path_type = PurePosixPath
-    elif WINDOWS_DRIVE_RE.match(home_value) or home_value.startswith(("\\\\", "//")):
+    elif home_value and (
+        WINDOWS_DRIVE_RE.match(home_value) or home_value.startswith(("\\\\", "//"))
+    ):
         path_type = PureWindowsPath
     else:
         path_type = PurePosixPath
 
     path = path_type(path_value)
+    if not home_value:
+        return path.as_posix()
     home = path_type(home_value)
     try:
         relative = path.relative_to(home)

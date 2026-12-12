@@ -119,33 +119,38 @@ class ProviderRegistryTests(unittest.TestCase):
             provider_by_id("no-such-provider")
 
     def test_render_tick_does_not_import_toml_machinery(self):
-        # codex needs a TOML parser; pulling it in from the "render claude"
-        # hot path would slow every status-line refresh.
-        script = (
-            "import sys\n"
-            "import llm_hud.cli\n"
-            "from llm_hud.providers import provider_by_id\n"
-            "output = provider_by_id('claude').render(sys.stdin.buffer.read())\n"
-            "assert output\n"
-            "loaded = sorted(name for name in sys.modules if 'toml' in name)\n"
-            "assert not loaded, loaded\n"
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            environment = os.environ.copy()
-            environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
-            environment["LLM_HUD_STATE_DIR"] = str(root / "state")
-            environment["LLM_HUD_CLAUDE_SETTINGS"] = str(root / "settings.json")
-            completed = subprocess.run(
-                [sys.executable, "-c", script],
-                input=b'{"model": {"display_name": "Opus"}}',
-                env=environment,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=30,
-                check=False,
-            )
-        self.assertEqual(completed.returncode, 0, completed.stderr.decode())
+        # codex needs a TOML parser; pulling it in from the "render claude" or
+        # "render agy" hot path would slow every status-line refresh.
+        for renderer_id in RENDER_PROVIDER_IDS:
+            with self.subTest(provider=renderer_id):
+                script = (
+                    "import sys\n"
+                    "import llm_hud.cli\n"
+                    "from llm_hud.providers import provider_by_id\n"
+                    f"output = provider_by_id({renderer_id!r}).render(sys.stdin.buffer.read())\n"
+                    "assert output\n"
+                    "loaded = sorted(name for name in sys.modules if 'toml' in name)\n"
+                    "assert not loaded, loaded\n"
+                )
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    environment = os.environ.copy()
+                    environment["PYTHONPATH"] = str(
+                        Path(__file__).resolve().parents[1] / "src"
+                    )
+                    environment["LLM_HUD_STATE_DIR"] = str(root / "state")
+                    environment["LLM_HUD_CLAUDE_SETTINGS"] = str(root / "settings.json")
+                    environment["LLM_HUD_AGY_SETTINGS"] = str(root / "agy.json")
+                    completed = subprocess.run(
+                        [sys.executable, "-c", script],
+                        input=b'{"model": {"display_name": "Opus"}}',
+                        env=environment,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        timeout=30,
+                        check=False,
+                    )
+                self.assertEqual(completed.returncode, 0, completed.stderr.decode())
 
 
 class RenderCommandTests(unittest.TestCase):
@@ -165,6 +170,104 @@ class RenderCommandTests(unittest.TestCase):
                         parser.parse_args(["render", provider_id])
                 self.assertEqual(caught.exception.code, 2)
 
+    def test_render_outputs_utf8_across_gbk_and_cp1252_pipes(self):
+        payloads = {
+            "agy": json.dumps(
+                {
+                    "model": {"display_name": "Gemini 4 Carbon"},
+                    "quota": {"gemini-5h": {"remaining_fraction": 0.24}},
+                }
+            ).encode("utf-8"),
+            "claude": json.dumps(
+                {
+                    "model": {"display_name": "Opus"},
+                    "rate_limits": {"five_hour": {"used_percentage": 76}},
+                }
+            ).encode("utf-8"),
+        }
+        parser = build_parser()
+        src_dir = str(Path(__file__).resolve().parents[1] / "src")
+
+        for provider_id, raw in payloads.items():
+            args = parser.parse_args(["render", provider_id, "--no-color"])
+            for encoding in ("utf-8", "gbk", "cp1252"):
+                with self.subTest(provider=provider_id, encoding=encoding):
+                    # 1. In-process strict ANSI/GBK TextIOWrapper pipe.
+                    raw_out = io.BytesIO()
+                    pipe_stdout = io.TextIOWrapper(
+                        raw_out, encoding=encoding, errors="strict"
+                    )
+                    fake_stdin = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8")
+                    with (
+                        mock.patch.object(sys, "stdin", fake_stdin),
+                        mock.patch.object(sys, "stdout", pipe_stdout),
+                    ):
+                        rc = args.handler(args)
+                    self.assertEqual(rc, 0)
+                    decoded = raw_out.getvalue().decode("utf-8")
+                    self.assertIn("████████░░   76% used", decoded)
+
+                    # 2. Subprocess with PYTHONIOENCODING=<encoding>:strict.
+                    with tempfile.TemporaryDirectory() as directory:
+                        root = Path(directory)
+                        env = os.environ.copy()
+                        env["PYTHONPATH"] = src_dir
+                        env["PYTHONUTF8"] = "0"
+                        env["PYTHONIOENCODING"] = f"{encoding}:strict"
+                        env["LLM_HUD_STATE_DIR"] = str(root / "state")
+                        env["LLM_HUD_AGY_SETTINGS"] = str(root / "agy.json")
+                        env["LLM_HUD_CLAUDE_SETTINGS"] = str(root / "claude.json")
+                        completed = subprocess.run(
+                            [
+                                sys.executable,
+                                "-m",
+                                "llm_hud",
+                                "render",
+                                provider_id,
+                                "--no-color",
+                            ],
+                            input=raw,
+                            env=env,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE,
+                            timeout=15,
+                            check=False,
+                        )
+                    self.assertEqual(
+                        completed.returncode,
+                        0,
+                        completed.stderr.decode("utf-8", "replace"),
+                    )
+                    self.assertIn(
+                        "████████░░   76% used",
+                        completed.stdout.decode("utf-8"),
+                    )
+
+        # 3. Text-only stream without `.buffer` and strict CP1252 encoding
+        # degrades gracefully instead of raising UnicodeEncodeError.
+        class StrictLegacyTextStream:
+            encoding = "cp1252"
+
+            def __init__(self) -> None:
+                self.chunks: list[bytes] = []
+
+            def write(self, text: str) -> int:
+                self.chunks.append(text.encode(self.encoding, errors="strict"))
+                return len(text)
+
+            def flush(self) -> None:
+                pass
+
+        legacy = StrictLegacyTextStream()
+        fake_stdin = io.TextIOWrapper(io.BytesIO(payloads["agy"]), encoding="utf-8")
+        args = parser.parse_args(["render", "agy", "--no-color"])
+        with (
+            mock.patch.object(sys, "stdin", fake_stdin),
+            mock.patch.object(sys, "stdout", legacy),
+        ):
+            self.assertEqual(args.handler(args), 0)
+        self.assertIn("76% used", b"".join(legacy.chunks).decode("cp1252"))
+
 
 class WatchCommandTests(unittest.TestCase):
     def test_watch_exposes_only_codex_and_forwards_options(self):
@@ -181,7 +284,7 @@ class WatchCommandTests(unittest.TestCase):
             "/opt/codex", interval=12.5, once=True, no_color=True
         )
 
-        for provider_id in ("claude", "kimi"):
+        for provider_id in ("claude", "agy", "kiro", "kimi"):
             with self.subTest(provider=provider_id):
                 with contextlib.redirect_stderr(io.StringIO()):
                     with self.assertRaises(SystemExit):
@@ -282,9 +385,13 @@ class DoctorCommandTests(unittest.TestCase):
             with Environment(
                 LLM_HUD_CLAUDE_BIN="",
                 LLM_HUD_CODEX_BIN="",
+                LLM_HUD_AGY_BIN="",
+                LLM_HUD_KIRO_BIN="",
                 LLM_HUD_KIMI_BIN="",
                 LLM_HUD_CLAUDE_SETTINGS=str(root / "settings.json"),
                 LLM_HUD_CODEX_CONFIG=str(config),
+                LLM_HUD_AGY_SETTINGS=str(root / "agy-settings.json"),
+                LLM_HUD_KIRO_CONFIG=str(root / "kiro-cli.json"),
                 LLM_HUD_STATE_DIR=str(root / "state"),
             ):
                 self.assertEqual(
@@ -303,9 +410,13 @@ class DoctorCommandTests(unittest.TestCase):
             with Environment(
                 LLM_HUD_CLAUDE_BIN="",
                 LLM_HUD_CODEX_BIN="",
+                LLM_HUD_AGY_BIN="",
+                LLM_HUD_KIRO_BIN="",
                 LLM_HUD_KIMI_BIN="",
                 LLM_HUD_CLAUDE_SETTINGS=str(root / "settings.json"),
                 LLM_HUD_CODEX_CONFIG=str(root / "config.toml"),
+                LLM_HUD_AGY_SETTINGS=str(root / "agy-settings.json"),
+                LLM_HUD_KIRO_CONFIG=str(root / "kiro-cli.json"),
                 LLM_HUD_STATE_DIR=str(root / "state"),
             ):
                 buffer = io.StringIO()
@@ -315,6 +426,8 @@ class DoctorCommandTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertIn("claude: not installed; not configured", buffer.getvalue())
         self.assertIn("codex: not installed; not configured", buffer.getvalue())
+        self.assertIn("agy: not installed; not configured", buffer.getvalue())
+        self.assertIn("kiro: not installed; not configured", buffer.getvalue())
         self.assertIn("kimi: not installed; not available", buffer.getvalue())
 
     def test_empty_successful_version_probe_is_unhealthy(self):
@@ -326,8 +439,12 @@ class DoctorCommandTests(unittest.TestCase):
             with Environment(
                 LLM_HUD_CLAUDE_BIN="",
                 LLM_HUD_CODEX_BIN=str(codex_cli),
+                LLM_HUD_AGY_BIN="",
+                LLM_HUD_KIRO_BIN="",
                 LLM_HUD_KIMI_BIN="",
                 LLM_HUD_CODEX_CONFIG=str(config),
+                LLM_HUD_AGY_SETTINGS=str(root / "agy-settings.json"),
+                LLM_HUD_KIRO_CONFIG=str(root / "kiro-cli.json"),
                 LLM_HUD_STATE_DIR=str(root / "state"),
             ):
                 buffer = io.StringIO()
@@ -352,8 +469,12 @@ class DoctorCommandTests(unittest.TestCase):
             with Environment(
                 LLM_HUD_CLAUDE_BIN="",
                 LLM_HUD_CODEX_BIN=str(codex_cli),
+                LLM_HUD_AGY_BIN="",
+                LLM_HUD_KIRO_BIN="",
                 LLM_HUD_KIMI_BIN="",
                 LLM_HUD_CODEX_CONFIG=str(config),
+                LLM_HUD_AGY_SETTINGS=str(root / "agy-settings.json"),
+                LLM_HUD_KIRO_CONFIG=str(root / "kiro-cli.json"),
                 LLM_HUD_STATE_DIR=str(root / "state"),
             ):
                 buffer = io.StringIO()
@@ -374,9 +495,13 @@ class DoctorCommandTests(unittest.TestCase):
             with Environment(
                 LLM_HUD_CLAUDE_BIN=str(claude_cli),
                 LLM_HUD_CODEX_BIN="",
+                LLM_HUD_AGY_BIN="",
+                LLM_HUD_KIRO_BIN="",
                 LLM_HUD_KIMI_BIN="",
                 LLM_HUD_CLAUDE_SETTINGS=str(root / "settings.json"),
                 LLM_HUD_CODEX_CONFIG=str(root / "config.toml"),
+                LLM_HUD_AGY_SETTINGS=str(root / "agy-settings.json"),
+                LLM_HUD_KIRO_CONFIG=str(root / "kiro-cli.json"),
                 LLM_HUD_STATE_DIR=str(root / "state"),
             ):
                 ClaudeProvider().install(str(launcher))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import math
 import os
@@ -344,27 +345,45 @@ class _LiveDisplay:
         self.interactive = bool(getattr(stream, "isatty", lambda: False)())
         self.lines = 0
 
+    def _write_chunk(self, chunk: str) -> None:
+        if not self.interactive:
+            try:
+                buffer = self.stream.buffer  # type: ignore[attr-defined]
+            except (AttributeError, ValueError):
+                buffer = None
+            if isinstance(buffer, (io.BufferedIOBase, io.RawIOBase)):
+                self.stream.flush()
+                buffer.write(chunk.encode("utf-8", errors="replace"))
+                buffer.flush()
+                return
+        try:
+            self.stream.write(chunk)
+        except UnicodeEncodeError:
+            encoding = getattr(self.stream, "encoding", None) or "ascii"
+            safe = chunk.encode(encoding, errors="replace").decode(
+                encoding, errors="replace"
+            )
+            self.stream.write(safe)
+        self.stream.flush()
+
     def show(self, rendered: str) -> None:
         if not self.interactive:
-            if self.lines:
-                self.stream.write("\n")
-            self.stream.write(rendered + "\n")
-            self.stream.flush()
+            prefix = "\n" if self.lines else ""
+            self._write_chunk(f"{prefix}{rendered}\n")
             self.lines = len(rendered.splitlines())
             return
+        prefix = ""
         if self.lines:
-            self.stream.write("\r")
+            prefix = "\r"
             if self.lines > 1:
-                self.stream.write(f"\033[{self.lines - 1}A")
-            self.stream.write("\033[J")
-        self.stream.write(rendered)
-        self.stream.flush()
+                prefix += f"\033[{self.lines - 1}A"
+            prefix += "\033[J"
+        self._write_chunk(f"{prefix}{rendered}")
         self.lines = len(rendered.splitlines())
 
     def close(self) -> None:
         if self.interactive and self.lines:
-            self.stream.write("\n")
-            self.stream.flush()
+            self._write_chunk("\n")
         self.lines = 0
 
 

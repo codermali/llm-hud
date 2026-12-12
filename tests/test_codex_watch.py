@@ -225,6 +225,26 @@ class WatchTests(unittest.TestCase):
         self.assertNotIn("\033[", output.getvalue())
         self.assertTrue(output.getvalue().endswith("\n"))
 
+    def test_once_writes_utf8_on_gbk_and_cp1252_pipes(self):
+        for encoding in ("gbk", "cp1252"):
+            with self.subTest(encoding=encoding):
+                raw = io.BytesIO()
+                pipe = io.TextIOWrapper(raw, encoding=encoding, errors="strict")
+                with (
+                    Environment(LLM_HUD_HOME="/home/example"),
+                    mock.patch("llm_hud.hud._now", return_value=1000),
+                ):
+                    watch_codex(
+                        "/opt/codex",
+                        once=True,
+                        stdout=pipe,
+                        cwd="/home/example/project",
+                        client_factory=_FakeClient,
+                    )
+                decoded = raw.getvalue().decode("utf-8")
+                self.assertIn("Codex · Codex Spark · ~/project", decoded)
+                self.assertIn("█", decoded)
+
 
 if __name__ == "__main__":
     unittest.main()

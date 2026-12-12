@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import math
 import os
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import TextIO
 
 from llm_hud import __version__
 from llm_hud.providers import (
@@ -143,11 +145,35 @@ def command_doctor(_: argparse.Namespace) -> int:
     return 0 if healthy else 1
 
 
+def _write_utf8_line(text: str, stream: TextIO | None = None) -> None:
+    """Emit UTF-8 HUD output without failing on Windows ANSI pipe encodings."""
+    target = sys.stdout if stream is None else stream
+    line = f"{text}\n"
+    try:
+        buffer = target.buffer  # type: ignore[attr-defined]
+    except (AttributeError, ValueError):
+        buffer = None
+    if isinstance(buffer, (io.BufferedIOBase, io.RawIOBase)):
+        target.flush()
+        buffer.write(line.encode("utf-8", errors="replace"))
+        buffer.flush()
+        return
+    try:
+        target.write(line)
+    except UnicodeEncodeError:
+        encoding = getattr(target, "encoding", None) or "ascii"
+        safe = line.encode(encoding, errors="replace").decode(
+            encoding, errors="replace"
+        )
+        target.write(safe)
+    target.flush()
+
+
 def command_render(args: argparse.Namespace) -> int:
     provider = provider_by_id(args.provider)
     raw = sys.stdin.buffer.read()
     output = provider.render(raw, no_color=args.no_color)
-    print(output)
+    _write_utf8_line(output)
     return 0
 
 

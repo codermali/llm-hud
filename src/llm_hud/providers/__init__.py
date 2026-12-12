@@ -9,6 +9,8 @@ from llm_hud.providers.base import Provider
 _PROVIDER_SPECS: dict[str, tuple[str, bool]] = {
     "claude": ("ClaudeProvider", True),
     "codex": ("CodexProvider", False),
+    "agy": ("AgyProvider", True),
+    "kiro": ("KiroProvider", False),
     "kimi": ("KimiProvider", False),
 }
 PROVIDER_IDS = tuple(_PROVIDER_SPECS)

@@ -85,8 +85,12 @@ def installer_environment(
             "LLM_HUD_STATE_DIR": str(root / "state"),
             "LLM_HUD_CLAUDE_SETTINGS": str(root / "claude-settings.json"),
             "LLM_HUD_CODEX_CONFIG": str(root / "codex-config.toml"),
+            "LLM_HUD_AGY_SETTINGS": str(root / "agy-settings.json"),
+            "LLM_HUD_KIRO_CONFIG": str(root / "kiro-cli.json"),
             "LLM_HUD_CLAUDE_BIN": "1",
             "LLM_HUD_CODEX_BIN": "",
+            "LLM_HUD_AGY_BIN": "",
+            "LLM_HUD_KIRO_BIN": "",
             "LLM_HUD_KIMI_BIN": "",
             "LLM_HUD_PYTHON": sys.executable,
         }

@@ -411,6 +411,28 @@ class HudTests(unittest.TestCase):
                 for line in rendered.split("\n")[1:]:
                     self.assertLessEqual(len(line), columns)
 
+    def test_unresolvable_home_keeps_normalized_cwd_without_crashing(self):
+        with (
+            Environment(HOME=None, USERPROFILE=None, LLM_HUD_HOME=None),
+            mock.patch(
+                "llm_hud.hud.home_dir", side_effect=RuntimeError("no HOME")
+            ),
+        ):
+            self.assertEqual(
+                render_hud(
+                    HudSnapshot(provider="Antigravity", cwd="/workspace/project"),
+                    color=False,
+                ),
+                "Antigravity · /workspace/project",
+            )
+            self.assertEqual(
+                render_hud(
+                    HudSnapshot(provider="Antigravity", cwd=r"C:\work\project"),
+                    color=False,
+                ),
+                "Antigravity · C:/work/project",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

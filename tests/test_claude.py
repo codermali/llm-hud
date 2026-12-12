@@ -8,6 +8,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -39,8 +40,12 @@ class ClaudeProviderTests(unittest.TestCase):
     def test_command_detection_requires_an_exact_renderer_argv(self):
         accepted = (
             "llm-hud render claude",
+            "llm-hud render claude --no-color",
+            "llm-hud render --no-color claude",
             "/opt/tools/llm-hud render claude",
             "'/path with spaces/llm-hud' render claude",
+            "python3 -m llm_hud render claude --no-color",
+            "NO_COLOR=1 llm-hud render claude",
         )
         rejected = (
             "not-llm-hud render claude",
@@ -259,6 +264,7 @@ class ClaudeProviderTests(unittest.TestCase):
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
+            env={**os.environ, "LLM_HUD_DELEGATING": "1"},
         )
         process.communicate.assert_called_once_with(input=b"{}", timeout=5.0)
 
@@ -1442,6 +1448,108 @@ class ClaudeProviderTests(unittest.TestCase):
                 )
             self.assertEqual(ages["five_hour"], 0.0)
             self.assertEqual(outside.read_text(), "untouched")
+
+    @unittest.skipIf(os.name == "nt", "POSIX shell wrapper test")
+    def test_no_color_self_command_and_delegation_guard_prevent_recursion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            settings = root / "settings.json"
+            state_dir = root / "state"
+            settings.write_text(
+                json.dumps(
+                    {
+                        "statusLine": {
+                            "type": "command",
+                            "command": "llm-hud render claude --no-color",
+                        }
+                    }
+                )
+            )
+            with Environment(
+                LLM_HUD_CLAUDE_SETTINGS=str(settings),
+                LLM_HUD_STATE_DIR=str(state_dir),
+            ):
+                self.assertEqual(
+                    ClaudeProvider().install("/opt/llm-hud").status, "installed"
+                )
+                saved = json.loads(
+                    (state_dir / "providers" / "claude.json").read_text()
+                )
+                self.assertFalse(saved["original_present"])
+                self.assertIsNone(saved["original_status_line"])
+
+            # Opaque shell wrapper calling back into `llm-hud render claude`:
+            # must execute at most once under LLM_HUD_DELEGATING=1.
+            calls_log = root / "calls.log"
+            wrapper = root / "custom-claude-bar.sh"
+            src_dir = Path(__file__).resolve().parents[1] / "src"
+            wrapper.write_text(
+                "#!/bin/sh\n"
+                f"echo tick >> {shlex.quote(str(calls_log))}\n"
+                f"PYTHONPATH={shlex.quote(str(src_dir))} "
+                f"exec {shlex.quote(sys.executable)} -m llm_hud render claude --no-color\n"
+            )
+            os.chmod(wrapper, 0o755)
+            settings2 = root / "settings2.json"
+            state2 = root / "state2"
+            settings2.write_text(
+                json.dumps(
+                    {"statusLine": {"type": "command", "command": str(wrapper)}}
+                )
+            )
+            with Environment(
+                LLM_HUD_CLAUDE_SETTINGS=str(settings2),
+                LLM_HUD_STATE_DIR=str(state2),
+            ):
+                self.assertEqual(
+                    ClaudeProvider().install("/opt/llm-hud").status, "installed"
+                )
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(src_dir)
+            env["LLM_HUD_CLAUDE_SETTINGS"] = str(settings2)
+            env["LLM_HUD_STATE_DIR"] = str(state2)
+            env.pop("LLM_HUD_DELEGATING", None)
+            completed = subprocess.run(
+                [sys.executable, "-m", "llm_hud", "render", "claude", "--no-color"],
+                input=b'{"model":{"display_name":"Opus"}}',
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(
+                completed.returncode, 0, completed.stderr.decode("utf-8", "replace")
+            )
+            self.assertEqual(len(calls_log.read_text().splitlines()), 1)
+
+    def test_render_with_cwd_survives_unresolvable_home(self):
+        payload = json.dumps(
+            {
+                "model": {"display_name": "Opus"},
+                "workspace": {"current_dir": "/workspace/project"},
+                "rate_limits": {"five_hour": {"used_percentage": 20}},
+            }
+        ).encode("utf-8")
+        with (
+            Environment(
+                HOME=None,
+                USERPROFILE=None,
+                LLM_HUD_HOME=None,
+                LLM_HUD_STATE_DIR=None,
+                LLM_HUD_CLAUDE_SETTINGS=None,
+                CLAUDE_CONFIG_DIR=None,
+                COLUMNS=None,
+            ),
+            mock.patch(
+                "llm_hud.paths.Path.home", side_effect=RuntimeError("no HOME")
+            ),
+        ):
+            self.assertEqual(
+                render(payload, color=False),
+                "Claude · Opus · /workspace/project\n"
+                "5h  ██░░░░░░░░   20% used",
+            )
 
 
 if __name__ == "__main__":

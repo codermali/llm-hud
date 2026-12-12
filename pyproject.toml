@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE", "src/llm_hud/_vendor/tomli/LICENSE"]
-keywords = ["codex", "claude-code", "kimi-cli", "coding-agent", "statusline", "terminal"]
+keywords = ["codex", "claude-code", "antigravity", "kiro", "kimi-cli", "coding-agent", "statusline", "terminal"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",

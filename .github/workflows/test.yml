@@ -68,10 +68,12 @@ jobs:
       - name: Run native Windows coverage
         run: >-
           python -m unittest -v
+          tests.test_agy
           tests.test_claude
           tests.test_codex
           tests.test_hud
           tests.test_kimi
+          tests.test_kiro
           tests.test_runtime
           tests.test_stable_control
           tests.test_storage
@@ -136,7 +138,13 @@ jobs:
           LLM_HUD_STATE_DIR: ${{ runner.temp }}/state
           LLM_HUD_CLAUDE_SETTINGS: ${{ runner.temp }}/claude-settings.json
           LLM_HUD_CODEX_CONFIG: ${{ runner.temp }}/codex-config.toml
+          LLM_HUD_AGY_SETTINGS: ${{ runner.temp }}/agy-settings.json
+          LLM_HUD_KIRO_CONFIG: ${{ runner.temp }}/kiro-cli.json
           LLM_HUD_CLAUDE_BIN: python
+          LLM_HUD_CODEX_BIN: ""
+          LLM_HUD_AGY_BIN: ""
+          LLM_HUD_KIRO_BIN: ""
+          LLM_HUD_KIMI_BIN: ""
 
       - name: Launcher pins an absolute interpreter and runs without Python on PATH
         run: |
@@ -154,7 +162,13 @@ jobs:
           LLM_HUD_STATE_DIR: ${{ runner.temp }}/state
           LLM_HUD_CLAUDE_SETTINGS: ${{ runner.temp }}/claude-settings.json
           LLM_HUD_CODEX_CONFIG: ${{ runner.temp }}/codex-config.toml
+          LLM_HUD_AGY_SETTINGS: ${{ runner.temp }}/agy-settings.json
+          LLM_HUD_KIRO_CONFIG: ${{ runner.temp }}/kiro-cli.json
           LLM_HUD_CLAUDE_BIN: python
+          LLM_HUD_CODEX_BIN: ""
+          LLM_HUD_AGY_BIN: ""
+          LLM_HUD_KIRO_BIN: ""
+          LLM_HUD_KIMI_BIN: ""
       - name: Installer fails when no agent CLI is present
         run: |
           if ./install.sh; then
@@ -166,6 +180,8 @@ jobs:
           LLM_HUD_STATE_DIR: ${{ runner.temp }}/none/state
           LLM_HUD_CLAUDE_BIN: ""
           LLM_HUD_CODEX_BIN: ""
+          LLM_HUD_AGY_BIN: ""
+          LLM_HUD_KIRO_BIN: ""
           LLM_HUD_KIMI_BIN: ""
 
   macos-apple-python-smoke:
@@ -186,8 +202,12 @@ jobs:
           LLM_HUD_STATE_DIR: ${{ runner.temp }}/state
           LLM_HUD_CLAUDE_SETTINGS: ${{ runner.temp }}/claude-settings.json
           LLM_HUD_CODEX_CONFIG: ${{ runner.temp }}/codex-config.toml
+          LLM_HUD_AGY_SETTINGS: ${{ runner.temp }}/agy-settings.json
+          LLM_HUD_KIRO_CONFIG: ${{ runner.temp }}/kiro-cli.json
           LLM_HUD_CLAUDE_BIN: /usr/bin/python3
           LLM_HUD_CODEX_BIN: ""
+          LLM_HUD_AGY_BIN: ""
+          LLM_HUD_KIRO_BIN: ""
           LLM_HUD_KIMI_BIN: ""
 
   windows-installer-smoke:
@@ -206,8 +226,12 @@ jobs:
           export LLM_HUD_STATE_DIR="$test_root/state"
           export LLM_HUD_CLAUDE_SETTINGS="$test_root/claude-settings.json"
           export LLM_HUD_CODEX_CONFIG="$test_root/codex-config.toml"
+          export LLM_HUD_AGY_SETTINGS="$test_root/agy-settings.json"
+          export LLM_HUD_KIRO_CONFIG="$test_root/kiro-cli.json"
           export LLM_HUD_CLAUDE_BIN=python
           export LLM_HUD_CODEX_BIN=
+          export LLM_HUD_AGY_BIN=
+          export LLM_HUD_KIRO_BIN=
           export LLM_HUD_KIMI_BIN=
 
           mkdir -p "$test_root"
@@ -268,4 +292,10 @@ jobs:
           LLM_HUD_STATE_DIR: ${{ runner.temp }}/state
           LLM_HUD_CLAUDE_SETTINGS: ${{ runner.temp }}/claude-settings.json
           LLM_HUD_CODEX_CONFIG: ${{ runner.temp }}/codex-config.toml
+          LLM_HUD_AGY_SETTINGS: ${{ runner.temp }}/agy-settings.json
+          LLM_HUD_KIRO_CONFIG: ${{ runner.temp }}/kiro-cli.json
           LLM_HUD_CLAUDE_BIN: python
+          LLM_HUD_CODEX_BIN: ""
+          LLM_HUD_AGY_BIN: ""
+          LLM_HUD_KIRO_BIN: ""
+          LLM_HUD_KIMI_BIN: ""

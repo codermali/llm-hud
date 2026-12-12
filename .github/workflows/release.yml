@@ -80,7 +80,13 @@ jobs:
           LLM_HUD_STATE_DIR: ${{ runner.temp }}/release-install/state
           LLM_HUD_CLAUDE_SETTINGS: ${{ runner.temp }}/release-install/claude.json
           LLM_HUD_CODEX_CONFIG: ${{ runner.temp }}/release-install/codex.toml
+          LLM_HUD_AGY_SETTINGS: ${{ runner.temp }}/release-install/agy.json
+          LLM_HUD_KIRO_CONFIG: ${{ runner.temp }}/release-install/kiro.json
           LLM_HUD_CLAUDE_BIN: python
+          LLM_HUD_CODEX_BIN: ""
+          LLM_HUD_AGY_BIN: ""
+          LLM_HUD_KIRO_BIN: ""
+          LLM_HUD_KIMI_BIN: ""
         run: |
           export LLM_HUD_TARBALL_URL="file://$PWD/dist/llm-hud.tar.gz"
           export LLM_HUD_CHECKSUM_URL="file://$PWD/dist/SHA256SUMS"
@@ -123,6 +129,8 @@ jobs:
           VERSION: ${{ needs.build_artifacts.outputs.version }}
           LLM_HUD_CLAUDE_BIN: python
           LLM_HUD_CODEX_BIN: ""
+          LLM_HUD_AGY_BIN: ""
+          LLM_HUD_KIRO_BIN: ""
           LLM_HUD_KIMI_BIN: ""
         run: |
           workspace=$(pwd -P)
@@ -137,6 +145,8 @@ jobs:
           export LLM_HUD_STATE_DIR="$test_root/state"
           export LLM_HUD_CLAUDE_SETTINGS="$test_root/claude.json"
           export LLM_HUD_CODEX_CONFIG="$test_root/codex.toml"
+          export LLM_HUD_AGY_SETTINGS="$test_root/agy.json"
+          export LLM_HUD_KIRO_CONFIG="$test_root/kiro.json"
           elsewhere="$test_root/elsewhere"
           mkdir -p "$elsewhere"
           cd "$elsewhere"

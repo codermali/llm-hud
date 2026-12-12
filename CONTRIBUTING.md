@@ -16,7 +16,7 @@ sh -n install.sh
 python3.9 bin/llm-hud providers
 ```
 
-涉及用户配置和安装状态的测试使用临时路径，不应修改本机真实的 Claude Code、Codex CLI 或 Kimi CLI 配置。
+涉及用户配置和安装状态的测试使用临时路径，不应修改本机真实的 Claude Code、Codex CLI、Antigravity CLI、Kiro CLI 或 Kimi CLI 配置。
 
 GitHub Actions 在 Linux 上覆盖 Python 3.9、3.11 和 3.14，在 macOS 上运行完整测试并用 Apple Command Line Tools 的 Python 3.9 做安装烟测，在原生 Windows 上覆盖 Python 3.9/3.13 的关键模块、安装失败恢复，以及通过 Git Bash 完成安装、升级、`doctor` 和解除集成。
 
@@ -44,10 +44,12 @@ src/llm_hud/
 ├── storage.py                   文件、锁、快照和 JSON 操作
 ├── toml_edit.py                 保守修改 Codex TOML 配置
 └── providers/
+    ├── agy.py                   Antigravity CLI 集成
     ├── base.py                  provider 接口与共享事务协议
     ├── claude.py                Claude Code 集成
     ├── codex.py                 Codex CLI 原生状态栏集成
-    └── kimi.py                  Kimi CLI 内置工具栏声明
+    ├── kimi.py                  Kimi CLI 内置工具栏声明
+    └── kiro.py                  Kiro CLI 原生状态栏集成
 tests/                           单元、安装事务和跨版本协议测试
 ```
 
@@ -65,7 +67,7 @@ tests/                           单元、安装事务和跨版本协议测试
 根据改动选择定向测试，再运行完整测试。例如：
 
 ```bash
-python3.9 -m unittest -v tests.test_claude tests.test_hud
+python3.9 -m unittest -v tests.test_claude tests.test_agy tests.test_kiro tests.test_hud
 python3.9 -m unittest -v tests.test_runtime tests.test_stable_control
 python3.9 -m unittest -v tests.test_installer tests.test_installer_module
 python3.9 -m unittest discover -s tests -t . -v
