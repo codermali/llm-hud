@@ -21,7 +21,7 @@ jobs:
       - run: ruff check --no-cache src tests scripts
 
   distribution-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
@@ -33,9 +33,16 @@ jobs:
 
   unit-tests:
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.14"]
-    runs-on: ubuntu-latest
+        include:
+          - python-version: "3.9"
+            os: ubuntu-24.04
+          - python-version: "3.11"
+            os: ubuntu-latest
+          - python-version: "3.14"
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
@@ -58,6 +65,7 @@ jobs:
     name: Windows selected tests (Python ${{ matrix.python-version }})
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.9", "3.13"]
     steps:
@@ -110,7 +118,7 @@ jobs:
       - run: python bin/llm-hud --version
 
   old-python-guard:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
@@ -130,7 +138,7 @@ jobs:
           grep -q "requires Python 3.9" "$RUNNER_TEMP/err2"
 
   installer-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
@@ -277,7 +285,7 @@ jobs:
           python -c 'import json, pathlib, sys; assert json.loads(pathlib.Path(sys.argv[1]).read_text())["statusLine"]["command"] == "printf existing"' "$LLM_HUD_CLAUDE_SETTINGS"
 
   bootstrap-smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
