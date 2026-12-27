@@ -24,7 +24,7 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 
 需要恢复所有客户端的原有设置时，执行 `llm-hud uninstall`。此操作会保留程序本身。**发生冲突请先保留备份**，按[恢复指南](docs/recovery.md)处理。
 
-> 本文对应当前源码。安装最新 Release 获取的是已发布版本。若需试用尚未发布的改动，见[从源码安装](docs/installation.md#从源码验证当前分支)。
+> 从 1.0.0 升级到 [1.1.0](https://github.com/codermali/llm-hud/releases/tag/v1.1.0) 可直接重跑安装命令。新版本的 `--forget` 必须明确指定 `--provider`，请检查相关自动化脚本。普通卸载用法不变。开发者也可[从源码安装](docs/installation.md#从源码验证当前分支)。
 
 ## 客户端支持
 

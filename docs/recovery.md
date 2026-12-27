@@ -39,7 +39,7 @@ llm-hud uninstall --provider claude
 llm-hud uninstall --provider claude --forget
 ```
 
-当前源码要求显式指定范围。旧版 1.0.0 中单独使用 `--forget` 会丢弃所有客户端的备份。更新自动化脚本时，只有确实需要放弃所有记录才显式指定 `--provider all`。
+从 1.1.0 起必须显式指定范围。旧版 1.0.0 中单独使用 `--forget` 会丢弃所有客户端的备份。更新自动化脚本时，只有确实需要放弃所有记录才显式指定 `--provider all`。
 
 ## 完整移除
 
