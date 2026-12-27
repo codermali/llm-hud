@@ -2,6 +2,12 @@ name: Client compatibility
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Client checks to run
+        type: choice
+        options: [all, installed, windows, terminal]
+        default: all
   schedule:
     - cron: "17 2 * * 1"
 
@@ -10,6 +16,7 @@ permissions:
 
 jobs:
   installed-clients:
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'installed'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -26,4 +33,59 @@ jobs:
       - name: Check installed clients without signing in
         run: python scripts/check_clients.py --require-all
       - name: Replay compatibility cases
-        run: python -m unittest -v tests.test_compatibility tests.test_codex_mcp
+        run: python -m unittest -v tests.test_compatibility tests.test_codex_mcp tests.test_codex_footer tests.test_diagnostics tests.test_state_abi
+
+  windows-codex:
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.13"
+      - name: Install native Codex and terminal test tools
+        shell: pwsh
+        run: |
+          python -m pip install --only-binary=:all: pywinpty==3.1.2 pyte==0.8.2
+          $root = Join-Path $env:RUNNER_TEMP 'hud-clients'
+          npm install --prefix $root --no-audit --no-fund --ignore-scripts '@openai/codex@0.180.0'
+          $binary = Join-Path $root 'node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe'
+          if (-not (Test-Path -PathType Leaf $binary)) { throw 'Missing codex.exe' }
+          Split-Path -Parent $binary | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          Join-Path $env:ProgramFiles 'Git/bin' | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Verify the managed Git Bash launcher and real Codex footer in ConPTY
+        run: python scripts/check_terminal.py codex
+
+  public-terminals:
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'terminal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [claude, kimi]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.13"
+      - name: Install test tools and public CLI
+        env:
+          CLIENT: ${{ matrix.client }}
+        run: |
+          python -m pip install --only-binary=:all: pexpect==4.9.0 pyte==0.8.2
+          root="$RUNNER_TEMP/hud-clients"
+          if [ "$CLIENT" = claude ]; then
+            npm install --prefix "$root" --no-audit --no-fund --ignore-scripts @anthropic-ai/claude-code@latest
+            echo "$root/node_modules/@anthropic-ai/claude-code-linux-x64" >> "$GITHUB_PATH"
+          else
+            npm install --prefix "$root" --no-audit --no-fund --ignore-scripts @moonshot-ai/kimi-code@latest
+            echo "$root/node_modules/.bin" >> "$GITHUB_PATH"
+          fi
+      - name: Exercise terminal against a loopback Messages endpoint
+        run: python scripts/check_terminal.py ${{ matrix.client }}

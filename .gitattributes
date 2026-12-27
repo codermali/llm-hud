@@ -15,5 +15,7 @@
 /install.sh export-ignore
 /scripts/bench_render.py export-ignore
 /scripts/check_clients.py export-ignore
+/scripts/check_terminal.py export-ignore
+/scripts/terminal_gateway.py export-ignore
 /scripts/verify_distribution.py export-ignore
 /tests export-ignore
