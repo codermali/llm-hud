@@ -84,7 +84,9 @@ jobs:
           tests.test_cli.UninstallCommandTests
           tests.test_cli.WatchCommandTests
           tests.test_codex
+          tests.test_codex_mcp
           tests.test_codex_watch
+          tests.test_compatibility
           tests.test_hud
           tests.test_kimi
           tests.test_kiro
@@ -169,6 +171,8 @@ jobs:
           grep -qE '^exec /.+ -I -B /.+ "\$@"$' "$launcher"
           mkdir -p "$RUNNER_TEMP/empty"
           PATH="$RUNNER_TEMP/empty" "$launcher" --version
+      - name: Verify and measure both installed renderers
+        run: python scripts/bench_render.py "$RUNNER_TEMP/bin/llm-hud" --provider all
       - name: doctor and uninstall
         run: |
           "$RUNNER_TEMP/bin/llm-hud" doctor

@@ -1,0 +1,29 @@
+name: Client compatibility
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  installed-clients:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.14"
+      - name: Install current Homebrew clients
+        run: |
+          brew install --cask claude-code codex antigravity-cli kiro-cli
+          brew install kimi-code
+      - name: Check installed clients without signing in
+        run: python scripts/check_clients.py --require-all
+      - name: Replay compatibility cases
+        run: python -m unittest -v tests.test_compatibility tests.test_codex_mcp
