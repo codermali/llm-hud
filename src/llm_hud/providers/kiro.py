@@ -9,11 +9,10 @@ from llm_hud.paths import (
     provider_journal_path,
     provider_state_path,
 )
+from llm_hud.providers import CAPABILITIES
 from llm_hud.providers.base import (
-    ProviderCapabilities,
     Result,
     TransactionalProvider,
-    conflict_message,
     recover_interrupted_transaction,
     run_install_transaction,
     run_uninstall_transaction,
@@ -32,7 +31,6 @@ from llm_hud.storage import (
     validate_text_snapshot,
 )
 
-
 SURFACES = ("tui", "lite")
 SURFACE_KEYS: dict[str, str] = {
     "tui": "chat.statusLine.tui",
@@ -45,7 +43,6 @@ MANAGED_SEGMENTS = ("usage", "credits", "sessionCredits")
 
 # State ABI: bump the written schema only together with tests/test_state_abi.py.
 STATE_SCHEMAS = frozenset((1,))
-_CONFLICT_MESSAGE = conflict_message("chat.statusLine")
 
 
 SurfaceMap = dict[str, tuple[bool, dict[str, bool]]]
@@ -257,12 +254,8 @@ def _validate_installation_state(state: dict[str, Any]) -> None:
 
 class KiroProvider(TransactionalProvider):
     id = "kiro"
-    # Kiro IDE registers `kiro` on PATH; the terminal coding CLI is `kiro-cli`.
-    command = "kiro-cli"
-    capabilities = ProviderCapabilities(
-        integration="native",
-        persistent_metrics=("model", "cwd", "context", "quota", "credits"),
-    )
+    capabilities = CAPABILITIES[id]
+    command = capabilities.command
 
     def _install_locked(self, command_path: str) -> Result:
         del command_path
@@ -303,7 +296,7 @@ class KiroProvider(TransactionalProvider):
                     for surface in SURFACES
                 }
             else:
-                return Result(self.id, "conflict", _CONFLICT_MESSAGE)
+                return self._conflict(path, "chat.statusLine")
             originals = {
                 surface: (
                     bool(existing_state["surfaces"][surface]["original_present"]),
@@ -400,7 +393,7 @@ class KiroProvider(TransactionalProvider):
                     "uninstalled",
                     "chat.statusLine already restored; removed installation state",
                 )
-            return Result(self.id, "conflict", _CONFLICT_MESSAGE)
+            return self._conflict(path, "chat.statusLine")
 
         for surface in SURFACES:
             keep, segments = restored[surface]

@@ -10,9 +10,8 @@ Tables may exist either as a bracketed header ([tui]) or as root-level dotted
 assignments (tui.status_line = [...]); edits keep whichever style the document
 already uses.
 
-Limitation: quoted names (["a.b"] headers or "tui".status_line assignments) are
-not recognized; such a table is treated as absent, which surfaces as a
-duplicate-table parse error rather than a silent write to the wrong place.
+Simple quoted keys and headers are accepted. Escaped names and inline tables
+are not rewritten. Always verify removals, even when the scanner finds no key.
 """
 
 from __future__ import annotations
@@ -86,7 +85,17 @@ def _table_name(line: str) -> str | None:
     if ARRAY_TABLE_RE.match(stripped):
         return None
     match = TABLE_RE.match(stripped)
-    return match.group(1).strip() if match else None
+    if not match:
+        return None
+    name = match.group(1).strip()
+    if re.fullmatch(r"""(["'])[A-Za-z0-9_-]+\1""", name):
+        return name[1:-1]
+    return name
+
+
+def _key_pattern(value: str) -> str:
+    escaped = re.escape(value)
+    return rf"""(?:{escaped}|"{escaped}"|'{escaped}')"""
 
 
 def _is_table_header(line: str) -> bool:
@@ -117,7 +126,7 @@ def _find_assignment(
     if not bounds:
         return None
     start, end = bounds
-    pattern = re.compile(rf"^(\s*){re.escape(key)}\s*=")
+    pattern = re.compile(rf"^(\s*){_key_pattern(key)}\s*=")
     for index in range(start + 1, end):
         if not starts[index]:
             continue
@@ -140,7 +149,7 @@ def _root_dotted_assignment(
     a [section] header would belong to that section, not to `table`.
     """
     pattern = re.compile(
-        rf"^(\s*){re.escape(table)}\s*\.\s*{re.escape(key)}\s*="
+        rf"^(\s*){_key_pattern(table)}\s*\.\s*{_key_pattern(key)}\s*="
     )
     for index, line in enumerate(lines):
         if not starts[index]:
@@ -161,10 +170,10 @@ def _root_dotted_table_end(
     lines: list[str], starts: list[bool], table: str
 ) -> int | None:
     """Index just past the last root-level `table.* = ...` assignment."""
-    bare_key = r"[A-Za-z0-9_-]+"
-    dotted_tail = rf"{bare_key}(?:\s*\.\s*{bare_key})*"
+    simple_key = r"""(?:[A-Za-z0-9_-]+|"[A-Za-z0-9_-]+"|'[A-Za-z0-9_-]+')"""
+    dotted_tail = rf"{simple_key}(?:\s*\.\s*{simple_key})*"
     pattern = re.compile(
-        rf"^\s*{re.escape(table)}\s*\.\s*{dotted_tail}\s*="
+        rf"^\s*{_key_pattern(table)}\s*\.\s*{dotted_tail}\s*="
     )
     last_end: int | None = None
     for index, line in enumerate(lines):
@@ -237,19 +246,23 @@ def _semantic_equal(left: object, right: object) -> bool:
     return left == right
 
 
-def _verify(original: str, result: str, table: str, key: str, values: list[str] | None) -> None:
+def _verify(
+    original: str, result: str, table: str, key: str,
+    values: list[str] | None, *, dotted: bool = False,
+) -> None:
     """Fail unless `result` differs from `original` only in table.key."""
     expected = tomllib.loads(original)
-    node = expected
-    for part in table.split("."):
-        child = node.get(part)
-        if not isinstance(child, dict):
-            child = {}
-            node[part] = child
-        node = child
+    node = expected.get(table)
     if values is None:
-        node.pop(key, None)
+        if isinstance(node, dict):
+            node.pop(key, None)
+            # A root dotted assignment can be the only declaration of its table.
+            if dotted and not node:
+                del expected[table]
     else:
+        node = expected.setdefault(table, {})
+        if not isinstance(node, dict):
+            raise ValueError(f"{table} must be a table")
         node[key] = values
     if not _semantic_equal(tomllib.loads(result), expected):
         action = "remove" if values is None else "set"
@@ -308,9 +321,8 @@ def remove_key(text: str, table: str, key: str) -> str:
     assignment = _find_assignment(lines, starts, table, key) or _root_dotted_assignment(
         lines, starts, table, key
     )
-    if not assignment:
-        return text
-    del lines[assignment.start : assignment.end]
+    if assignment:
+        del lines[assignment.start : assignment.end]
     result = "".join(lines)
-    _verify(text, result, table, key, None)
+    _verify(text, result, table, key, None, dotted=bool(assignment and assignment.dotted))
     return result

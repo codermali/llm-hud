@@ -146,17 +146,14 @@ class Result:
 
 @dataclass(frozen=True)
 class ProviderCapabilities:
+    class_name: str
+    command: str
     integration: Literal["command", "native", "builtin"]
     persistent_metrics: tuple[str, ...]
     on_demand_metrics: tuple[str, ...] = ()
-
-
-def conflict_message(field: str) -> str:
-    """The refusal shown when a managed field was customized after install."""
-    return (
-        f"{field} was customized after installation; left it untouched "
-        "(run llm-hud uninstall --forget to abandon the saved state)"
-    )
+    watch: bool = False
+    mcp: bool = False
+    minimum_version: tuple[int, int, int] | None = None
 
 
 def _validate_journaled_state(
@@ -373,6 +370,9 @@ class Provider:
     def available(self) -> bool:
         return self.executable() is not None
 
+    def has_recovery_records(self) -> bool:
+        return False
+
     def install(self, command_path: str) -> Result:
         raise NotImplementedError
 
@@ -422,6 +422,27 @@ class Provider:
 
 class TransactionalProvider(Provider):
     """A provider whose install/uninstall are journaled config transactions."""
+
+    def _conflict(self, path: Path, field: str) -> Result:
+        return Result(
+            self.id, "conflict",
+            f"{field} was customized after installation in {path}. "
+            f"Kept the file and backup. Review the change before retrying. "
+            f"Only to abandon this backup, run llm-hud uninstall --provider {self.id} --forget",
+        )
+
+    def has_recovery_records(self) -> bool:
+        """A removed CLI can still have pending work or a damaged backup."""
+        try:
+            for path in (provider_state_path(self.id), provider_journal_path(self.id)):
+                try:
+                    path.lstat()
+                except FileNotFoundError:
+                    continue
+                return True
+        except (OSError, RuntimeError):
+            return True
+        return False
 
     def install(self, command_path: str) -> Result:
         try:

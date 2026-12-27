@@ -1,29 +1,59 @@
 from importlib import import_module
 
-from llm_hud.providers.base import Provider
+from llm_hud.providers.base import Provider, ProviderCapabilities
 
-
-# Keys double as provider ids and module names. Values hold the class name and
-# whether the provider exposes the external render command. Provider modules
-# stay lazily imported so a Claude render tick does not load Codex's TOML code.
-_PROVIDER_SPECS: dict[str, tuple[str, bool]] = {
-    "claude": ("ClaudeProvider", True),
-    "codex": ("CodexProvider", False),
-    "agy": ("AgyProvider", True),
-    "kiro": ("KiroProvider", False),
-    "kimi": ("KimiProvider", False),
+# Keep capabilities importable without importing provider implementations.
+# minimum_version applies to the base integration, not optional transports.
+CAPABILITIES = {
+    "claude": ProviderCapabilities(
+        "ClaudeProvider",
+        "claude",
+        "command",
+        ("model", "cwd", "context", "quota"),
+        minimum_version=(1, 0, 71),
+    ),
+    "codex": ProviderCapabilities(
+        "CodexProvider",
+        "codex",
+        "native",
+        ("model", "cwd", "five-hour-quota", "weekly-quota", "context"),
+        on_demand_metrics=("quota-details",),
+        watch=True,
+        minimum_version=(0, 99, 0),
+    ),
+    "agy": ProviderCapabilities(
+        "AgyProvider",
+        "agy",
+        "command",
+        ("model", "cwd", "context", "quota"),
+    ),
+    # The desktop IDE also installs a command named kiro.
+    "kiro": ProviderCapabilities(
+        "KiroProvider",
+        "kiro-cli",
+        "native",
+        ("model", "cwd", "context", "quota", "credits"),
+        minimum_version=(3, 1, 0),
+    ),
+    "kimi": ProviderCapabilities(
+        "KimiProvider",
+        "kimi",
+        "builtin",
+        ("model", "cwd", "context"),
+        on_demand_metrics=("quota",),
+    ),
 }
-PROVIDER_IDS = tuple(_PROVIDER_SPECS)
+PROVIDER_IDS = tuple(CAPABILITIES)
 RENDER_PROVIDER_IDS = tuple(
-    provider_id
-    for provider_id, (_, supports_render) in _PROVIDER_SPECS.items()
-    if supports_render
+    k for k, v in CAPABILITIES.items() if v.integration == "command"
 )
+WATCH_PROVIDER_IDS = tuple(k for k, v in CAPABILITIES.items() if v.watch)
+MCP_PROVIDER_IDS = tuple(k for k, v in CAPABILITIES.items() if v.mcp)
 
 
 def _load(provider_id: str) -> Provider:
     module = import_module(f"llm_hud.providers.{provider_id}")
-    class_name, _ = _PROVIDER_SPECS[provider_id]
+    class_name = CAPABILITIES[provider_id].class_name
     return getattr(module, class_name)()
 
 
@@ -32,6 +62,6 @@ def providers() -> list[Provider]:
 
 
 def provider_by_id(provider_id: str) -> Provider:
-    if provider_id not in _PROVIDER_SPECS:
+    if provider_id not in CAPABILITIES:
         raise KeyError(provider_id)
     return _load(provider_id)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from llm_hud.providers.base import Provider, ProviderCapabilities, Result
-
+from llm_hud.providers import CAPABILITIES
+from llm_hud.providers.base import Provider, Result
 
 BUILTIN_DETAIL = (
     "keeps Kimi's richer built-in toolbar because the external status snapshot "
@@ -11,12 +11,8 @@ BUILTIN_DETAIL = (
 
 class KimiProvider(Provider):
     id = "kimi"
-    command = "kimi"
-    capabilities = ProviderCapabilities(
-        integration="builtin",
-        persistent_metrics=("model", "cwd", "context"),
-        on_demand_metrics=("quota",),
-    )
+    capabilities = CAPABILITIES[id]
+    command = capabilities.command
 
     def install(self, command_path: str) -> Result:
         del command_path

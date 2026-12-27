@@ -9,11 +9,10 @@ from llm_hud.paths import (
     provider_journal_path,
     provider_state_path,
 )
+from llm_hud.providers import CAPABILITIES
 from llm_hud.providers.base import (
-    ProviderCapabilities,
     Result,
     TransactionalProvider,
-    conflict_message,
     recover_interrupted_transaction,
     run_install_transaction,
     run_uninstall_transaction,
@@ -44,7 +43,6 @@ HUD_ITEMS = [
 # so the new release must keep reading the older schemas it can encounter.
 # Bump the written schema only together with tests/test_state_abi.py.
 STATE_SCHEMAS = frozenset((1,))
-_CONFLICT_MESSAGE = conflict_message("status_line")
 
 
 def _matches_original(
@@ -161,18 +159,8 @@ def _validate_installation_state(state: dict[str, Any]) -> None:
 
 class CodexProvider(TransactionalProvider):
     id = "codex"
-    command = "codex"
-    capabilities = ProviderCapabilities(
-        integration="native",
-        persistent_metrics=(
-            "model",
-            "cwd",
-            "five-hour-quota",
-            "weekly-quota",
-            "context",
-        ),
-        on_demand_metrics=("quota-details",),
-    )
+    capabilities = CAPABILITIES[id]
+    command = capabilities.command
 
     def _install_locked(self, command_path: str) -> Result:
         del command_path
@@ -213,7 +201,7 @@ class CodexProvider(TransactionalProvider):
                 # the pre-install state, so configuring it again is safe.
                 restored = list(existing_state["original_items"])
             if restored is None:
-                return Result(self.id, "conflict", _CONFLICT_MESSAGE)
+                return self._conflict(path, "status_line")
             original_present = bool(existing_state.get("original_present"))
             original_items = restored
         else:
@@ -284,7 +272,7 @@ class CodexProvider(TransactionalProvider):
             # none existed before install; discarding the restore record while
             # original items are saved must stay an explicit --forget decision.
             if state.get("original_present"):
-                return Result(self.id, "conflict", _CONFLICT_MESSAGE)
+                return self._conflict(path, "status_line")
             try:
                 validate_text_snapshot(
                     path,
@@ -317,7 +305,7 @@ class CodexProvider(TransactionalProvider):
                     "uninstalled",
                     "status_line already restored; removed installation state",
                 )
-            return Result(self.id, "conflict", _CONFLICT_MESSAGE)
+            return self._conflict(path, "status_line")
         try:
             if not state.get("original_present") and not restored:
                 updated = remove_key(text, "tui", "status_line")

@@ -21,27 +21,19 @@ from llm_hud.storage import JOURNAL_SCHEMAS
 from tests.support import Environment
 
 
-# Schemas written by the previous release (v0.5.0), plus the schemas written by
+# Schemas written by the previous release (v1.0.0), plus the schemas written by
 # the current tree. Advance these pins after every release: the current runtime
 # must continue to read N-1 state during an upgrade.
-PREVIOUS_RELEASE_WRITES = {"claude": 2, "codex": 1}
+PREVIOUS_RELEASE_WRITES = {"claude": 2, "codex": 1, "agy": 1, "kiro": 1}
 CURRENT_WRITES = {"claude": 2, "codex": 1, "agy": 1, "kiro": 1}
 
 
 class StateAbiTests(unittest.TestCase):
     def test_previous_release_schemas_stay_readable(self):
-        for provider_id, module in (("claude", claude), ("codex", codex)):
-            self.assertIn(
-                PREVIOUS_RELEASE_WRITES[provider_id],
-                module.STATE_SCHEMAS,
-                provider_id,
-            )
-        for provider_id, module in (("agy", agy), ("kiro", kiro)):
-            self.assertIn(
-                CURRENT_WRITES[provider_id],
-                module.STATE_SCHEMAS,
-                provider_id,
-            )
+        modules = {"claude": claude, "codex": codex, "agy": agy, "kiro": kiro}
+        for baseline in (PREVIOUS_RELEASE_WRITES, CURRENT_WRITES):
+            for provider_id, schema in baseline.items():
+                self.assertIn(schema, modules[provider_id].STATE_SCHEMAS, provider_id)
         self.assertEqual(JOURNAL_SCHEMAS, frozenset((1,)))
 
     def test_written_schemas_are_pinned(self):

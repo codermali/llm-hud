@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -16,13 +17,14 @@ from llm_hud import __version__
 from llm_hud.providers import (
     PROVIDER_IDS,
     RENDER_PROVIDER_IDS,
+    WATCH_PROVIDER_IDS,
     provider_by_id,
     providers,
 )
 
 
 # Keep in sync with llm_hud.runtime.LAUNCHER_STATE_NAME and
-# llm_hud.installer.MANAGED_LAUNCHER_MARKER; importing those modules here would
+# llm_hud.launcher.MANAGED_LAUNCHER_MARKER; importing those modules here would
 # slow every render tick.
 _LAUNCHER_STATE_NAME = ".llm-hud-launcher-state.json"
 _MANAGED_LAUNCHER_MARKER = "# llm-hud-managed-launcher-v1"
@@ -173,8 +175,15 @@ def command_install(args: argparse.Namespace) -> int:
 
 
 def command_uninstall(args: argparse.Namespace) -> int:
+    if args.forget and args.provider is None:
+        print(
+            "--forget requires --provider <name>. No backups were removed. "
+            "Use --provider all only to abandon every backup.",
+            file=sys.stderr,
+        )
+        return 2
     ok = True
-    for provider in _selected(args.provider, include_unavailable=True):
+    for provider in _selected(args.provider or "all", include_unavailable=True):
         result = provider.forget() if args.forget else provider.uninstall()
         ok = _print_result(result) and ok
     return 0 if ok else 1
@@ -190,7 +199,8 @@ def _probe_version(command: str) -> tuple[str, bool, str | None]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=3,
+            # macOS can take several seconds to verify a newly installed CLI.
+            timeout=8,
             check=False,
         )
     except subprocess.TimeoutExpired:
@@ -222,8 +232,14 @@ def command_doctor(_: argparse.Namespace) -> int:
             installed, executable_healthy, probe_error = _probe_version(executable)
             if probe_error:
                 installed = f"{installed} ({probe_error})"
+            minimum = provider.capabilities.minimum_version
+            version = re.search(r"\b[vV]?(\d{1,4})\.(\d{1,4})\.(\d{1,4})\b", installed)
+            if executable_healthy and minimum and version and tuple(map(int, version.groups())) < minimum:
+                required = ".".join(map(str, minimum))
+                detail += f". This integration needs {provider.command} {required} or later"
+                executable_healthy = False
         print(f"{provider.id}: {installed}; {state}; {detail}")
-        if configured and not available:
+        if not available and (configured or provider.has_recovery_records()):
             healthy = False
         elif available and (not configured or not executable_healthy):
             healthy = False
@@ -322,11 +338,11 @@ def build_parser() -> argparse.ArgumentParser:
     install.set_defaults(handler=command_install)
 
     uninstall = subparsers.add_parser("uninstall", help="restore agent HUD settings")
-    uninstall.add_argument("--provider", choices=("all", *PROVIDER_IDS), default="all")
+    uninstall.add_argument("--provider", choices=("all", *PROVIDER_IDS))
     uninstall.add_argument(
         "--forget",
         action="store_true",
-        help="abandon saved installation state without touching configs",
+        help="abandon recovery records without editing configs (requires explicit --provider)",
     )
     uninstall.set_defaults(handler=command_uninstall)
 
@@ -341,7 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     watch_parser = subparsers.add_parser(
         "watch", help="show a live foreground provider HUD"
     )
-    watch_parser.add_argument("provider", choices=("codex",))
+    watch_parser.add_argument("provider", choices=WATCH_PROVIDER_IDS)
     watch_parser.add_argument(
         "--interval",
         type=_positive_seconds,

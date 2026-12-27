@@ -20,12 +20,11 @@ from llm_hud.paths import (
     provider_journal_path,
     provider_state_path,
 )
+from llm_hud.providers import CAPABILITIES
 from llm_hud.providers.base import (
     DELEGATION_ENV_VAR,
-    ProviderCapabilities,
     Result,
     TransactionalProvider,
-    conflict_message,
     is_recognized_launcher_name,
     parse_renderer_argv,
     recover_interrupted_transaction,
@@ -49,7 +48,6 @@ from llm_hud.storage import (
 
 # State ABI: bump the written schema only together with tests/test_state_abi.py.
 STATE_SCHEMAS = frozenset((1,))
-_CONFLICT_MESSAGE = conflict_message("statusLine")
 
 # Antigravity CLI stops any statusLine run that exceeds 5 seconds and disables
 # the status line after 30 consecutive failures, so delegated user scripts must
@@ -881,11 +879,8 @@ def render(raw: bytes, color: bool | None = None) -> str:
 
 class AgyProvider(TransactionalProvider):
     id = "agy"
-    command = "agy"
-    capabilities = ProviderCapabilities(
-        integration="command",
-        persistent_metrics=("model", "cwd", "context", "quota"),
-    )
+    capabilities = CAPABILITIES[id]
+    command = capabilities.command
 
     def _install_locked(self, command_path: str) -> Result:
         settings_path = agy_settings_path()
@@ -922,7 +917,7 @@ class AgyProvider(TransactionalProvider):
                 not current_present
                 or not _status_line_equals(current, previous_installed)
             ) and not _matches_original(settings, existing_state):
-                return Result(self.id, "conflict", _CONFLICT_MESSAGE)
+                return self._conflict(settings_path, "statusLine")
             original_present = bool(existing_state.get("original_present"))
             original_status_line = existing_state.get("original_status_line")
         elif _is_unmodified_managed_status_line(
@@ -1013,7 +1008,7 @@ class AgyProvider(TransactionalProvider):
                     "uninstalled",
                     "statusLine already restored; removed installation state",
                 )
-            return Result(self.id, "conflict", _CONFLICT_MESSAGE)
+            return self._conflict(settings_path, "statusLine")
 
         if state.get("original_present"):
             settings["statusLine"] = state.get("original_status_line")

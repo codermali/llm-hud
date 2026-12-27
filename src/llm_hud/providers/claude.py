@@ -18,12 +18,11 @@ from llm_hud.paths import (
     provider_observation_path,
     provider_state_path,
 )
+from llm_hud.providers import CAPABILITIES
 from llm_hud.providers.base import (
     DELEGATION_ENV_VAR,
-    ProviderCapabilities,
     Result,
     TransactionalProvider,
-    conflict_message,
     is_recognized_launcher_name,
     parse_renderer_argv,
     recover_interrupted_transaction,
@@ -50,7 +49,6 @@ from llm_hud.storage import (
 # Schema 1 remains readable because existing installations may still contain it.
 # Bump the written schema only together with tests/test_state_abi.py.
 STATE_SCHEMAS = frozenset((1, 2))
-_CONFLICT_MESSAGE = conflict_message("statusLine")
 
 # Claude Code only re-runs the status-line command on session events unless
 # statusLine.refreshInterval asks for a timer, so without one the HUD freezes
@@ -610,11 +608,8 @@ def render(raw: bytes, color: bool | None = None) -> str:
 
 class ClaudeProvider(TransactionalProvider):
     id = "claude"
-    command = "claude"
-    capabilities = ProviderCapabilities(
-        integration="command",
-        persistent_metrics=("model", "cwd", "context", "quota"),
-    )
+    capabilities = CAPABILITIES[id]
+    command = capabilities.command
 
     def _install_locked(self, command_path: str) -> Result:
         settings_path = claude_settings_path()
@@ -649,7 +644,7 @@ class ClaudeProvider(TransactionalProvider):
             if current != previous_installed and not _matches_original(
                 settings, existing_state
             ):
-                return Result(self.id, "conflict", _CONFLICT_MESSAGE)
+                return self._conflict(settings_path, "statusLine")
             # current matches either the installed value (normal reconfigure)
             # or the pre-install original (interrupted install or manual
             # revert); both are safe to configure from the saved original.
@@ -746,7 +741,7 @@ class ClaudeProvider(TransactionalProvider):
                     "uninstalled",
                     "statusLine already restored; removed installation state",
                 )
-            return Result(self.id, "conflict", _CONFLICT_MESSAGE)
+            return self._conflict(settings_path, "statusLine")
         if state.get("original_present"):
             settings["statusLine"] = state.get("original_status_line")
         else:
