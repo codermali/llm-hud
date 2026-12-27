@@ -269,7 +269,7 @@ class ClaudeProviderTests(unittest.TestCase):
             mock.patch.object(claude_module.os, "name", "nt"),
             mock.patch.object(claude_module.shutil, "which", return_value=bash),
             mock.patch.object(
-                claude_module.subprocess, "Popen", return_value=process
+                subprocess, "Popen", return_value=process
             ) as popen,
         ):
             output = claude_module._delegate_output(b"{}", state)
@@ -295,7 +295,7 @@ class ClaudeProviderTests(unittest.TestCase):
         with (
             mock.patch.object(claude_module.os, "name", "nt"),
             mock.patch.object(claude_module.shutil, "which", return_value=None),
-            mock.patch.object(claude_module.subprocess, "Popen") as popen,
+            mock.patch.object(subprocess, "Popen") as popen,
         ):
             output = claude_module._delegate_output(b"{}", state)
 
@@ -361,7 +361,7 @@ class ClaudeProviderTests(unittest.TestCase):
             "original_status_line": {"type": "command", "command": command},
             "installed_command": command,
         }
-        with mock.patch.object(claude_module.subprocess, "Popen") as popen:
+        with mock.patch.object(subprocess, "Popen") as popen:
             output = claude_module._delegate_output(b"{}", state)
 
         self.assertEqual(output, "")
@@ -1494,7 +1494,7 @@ class ClaudeProviderTests(unittest.TestCase):
                 self.assertTrue(saved["original_present"])
                 self.assertEqual(saved["original_status_line"], user_original)
 
-                with mock.patch.object(claude_module.subprocess, "Popen") as popen:
+                with mock.patch.object(subprocess, "Popen") as popen:
                     rendered = render(
                         b'{"model":{"display_name":"Opus"}}', color=False
                     )

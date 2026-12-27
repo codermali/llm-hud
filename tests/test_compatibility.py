@@ -13,7 +13,8 @@ from unittest import mock
 
 from llm_hud import _tomllib as tomllib
 from llm_hud.cli import build_parser
-from llm_hud.providers import provider_by_id
+from llm_hud.hud import _display_width
+from llm_hud.providers import agy, claude, provider_by_id
 from llm_hud.providers.codex import HUD_ITEMS, CodexProvider
 from tests.support import Environment
 
@@ -147,3 +148,127 @@ class RecoveryTests(unittest.TestCase):
                     if code:
                         self.assertIn("0.99.0", output)
         self.assertEqual(self.config.read_bytes(), before)
+
+    def test_claude_extra_padding_uses_saved_settings(self):
+        self.settings.write_text('{"statusLine":{"padding":3}}')
+        self.assertFalse(claude.ClaudeProvider().install("/opt/llm-hud").failed)
+        with Environment(COLUMNS="90"):
+            output = claude.render(
+                json.dumps({"cwd": "/a/" + "b" * 120}).encode(), color=False
+            )
+        self.assertEqual(_display_width(output), 80)
+
+
+class PayloadTests(unittest.TestCase):
+    def test_third_party_specific_and_shared_periods(self):
+        payload = {
+            "model": {"id": "claude-sonnet"},
+            "quota": {
+                "3p-5h": {"remaining_fraction": 0.9},
+                "3p-claude-5h": {"disabled": True},
+                "3p-weekly": {"remaining_fraction": 0.7},
+            },
+        }
+        self.assertEqual(
+            [w.label for w in agy.snapshot_from_payload(payload).windows], ["7d"]
+        )
+        payload["model"]["display_name"] = "Gemini"
+        self.assertFalse(agy.snapshot_from_payload(payload).windows)
+
+    def test_observation_history_is_bounded_and_expires(self):
+        with tempfile.TemporaryDirectory() as root, Environment(LLM_HUD_STATE_DIR=root):
+            for value in range(10):
+                claude._record_observations({"five_hour": (value, None)}, 500 + value)
+            record = Path(root) / "observations" / "claude.json"
+            self.assertLess(record.stat().st_size, claude.MAX_OBSERVATION_BYTES)
+            self.assertEqual(
+                len(json.loads(record.read_text())["windows"]["five_hour"]["previous"]),
+                5,
+            )
+            reading = {"five_hour": (9, None)}
+            self.assertEqual(claude._record_observations(reading, 600)["five_hour"], 91)
+            self.assertEqual(
+                claude._record_observations(reading, 700000)["five_hour"], 0
+            )
+
+    def test_disabled_or_unknown_specific_bucket_blocks_same_window_fallback(self):
+        for entry in ({"disabled": True, "remaining_fraction": 0.8}, {}, None):
+            snap = agy.snapshot_from_payload(
+                {
+                    "model": {"id": "gemini-3.8-flash"},
+                    "quota": {
+                        "gemini-flash-5h": entry,
+                        "gemini-5h": {"remaining_fraction": 0.4},
+                        "5h": {"remaining_fraction": 0.1},
+                        "gemini-weekly": {"remaining_fraction": 0.7},
+                    },
+                }
+            )
+            self.assertEqual([w.label for w in snap.windows], ["7d"])
+            self.assertAlmostEqual(snap.windows[0].used, 30)
+
+    def test_ambiguous_specific_buckets_do_not_fall_back_to_parent(self):
+        snap = agy.snapshot_from_payload(
+            {
+                "model": {"id": "gemini-3-flash"},
+                "quota": {
+                    key: {"remaining_fraction": 0.2}
+                    for key in ("gemini-3-5h", "gemini-flash-5h", "gemini-5h")
+                },
+            }
+        )
+        self.assertEqual(snap.windows, ())
+
+    def test_counted_quota_is_not_a_percentage_or_a_parent_window(self):
+        for n in (0, 7):
+            output = agy.render_footer(
+                {
+                    "model": {"id": "gemini-3-flash"},
+                    "quota": {
+                        "gemini-flash-5h": {"remaining_amount": n},
+                        "gemini-5h": {"remaining_fraction": 0.4},
+                    },
+                },
+                color=False,
+            )
+            self.assertIn(f"{n} left", output)
+            self.assertNotIn("%", output)
+
+    def test_spend_limit_keeps_overage(self):
+        output = claude.render_footer(
+            {
+                "rate_limits": {
+                    "spend_limit": {"used_percentage": 123, "resets_at": 4102444800}
+                }
+            },
+            color=False,
+        )
+        self.assertIn("spend", output)
+        self.assertIn("123% used", output)
+
+    def test_claude_width_includes_both_margins(self):
+        payload = {
+            "model": {"display_name": "Opus"},
+            "context_window": {"remaining_percentage": 82},
+            "rate_limits": {
+                "five_hour": {"used_percentage": 24},
+                "seven_day": {"used_percentage": 41},
+            },
+        }
+        for cols in (24, 40, 88, 89, 90):
+            with Environment(COLUMNS=str(cols)):
+                output = claude.render_footer(payload, color=False)
+            self.assertIn("82% left", output)
+            self.assertIn("41% used", output)
+            self.assertTrue(
+                all(_display_width(line) <= cols - 4 for line in output.splitlines()),
+                (cols, output),
+            )
+
+    def test_alternating_session_values_do_not_refresh_old_observations(self):
+        with tempfile.TemporaryDirectory() as root, Environment(LLM_HUD_STATE_DIR=root):
+            a = {"five_hour": (24, 2000)}
+            b = {"five_hour": (32, 2000)}
+            claude._record_observations(a, 500)
+            claude._record_observations(b, 980)
+            self.assertEqual(claude._record_observations(a, 982)["five_hour"], 482)

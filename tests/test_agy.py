@@ -12,13 +12,13 @@ from pathlib import Path
 from unittest import mock
 
 import llm_hud.providers.agy as agy_module
+import llm_hud.providers.agy_command as agy_command
 from llm_hud.installer import managed_launcher_content
 from llm_hud.providers.agy import (
     AgyProvider,
     _is_llm_hud_command,
     _launcher_problem,
     _parse_iso_timestamp,
-    _split_windows_cmdline,
     render,
     snapshot_from_payload,
 )
@@ -116,7 +116,7 @@ class AgyProviderTests(unittest.TestCase):
         for argv in cases:
             with self.subTest(argv=argv):
                 cmdline = f"call {subprocess.list2cmdline(argv[1:])}"
-                self.assertEqual(_split_windows_cmdline(cmdline), argv)
+                self.assertEqual(agy_command._split_windows_cmdline(cmdline), argv)
 
     def test_windows_command_extracts_pinned_python_from_managed_launcher(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -134,7 +134,7 @@ class AgyProviderTests(unittest.TestCase):
                 managed_launcher_content(python_exe.resolve(), dispatcher.resolve())
             )
 
-            with mock.patch.object(agy_module, "_is_windows", return_value=True):
+            with mock.patch.object(agy_command, "_is_windows", return_value=True):
                 command = agy_module._status_line_command(str(launcher))
                 self.assertTrue(command.startswith("call "))
                 self.assertTrue(_is_llm_hud_command(command))
@@ -532,13 +532,13 @@ class AgyProviderTests(unittest.TestCase):
                     LLM_HUD_STATE_DIR=str(state_dir),
                     PATHEXT=".COM;.EXE;.BAT;.CMD",
                 ),
-                mock.patch.object(agy_module, "_is_windows", return_value=True),
+                mock.patch.object(agy_command, "_is_windows", return_value=True),
                 mock.patch(
-                    "llm_hud.providers.agy.shutil.which", side_effect=pre_312_which
+                    "llm_hud.providers.agy_command.shutil.which", side_effect=pre_312_which
                 ),
             ):
                 self.assertEqual(
-                    agy_module._normalize_windows_path("/c/Users/alice/llm-hud"),
+                    agy_command._normalize_windows_path("/c/Users/alice/llm-hud"),
                     r"C:\Users\alice\llm-hud",
                 )
                 # 1. Installing resolves extensionless python -> python.exe.
@@ -585,7 +585,7 @@ class AgyProviderTests(unittest.TestCase):
                 self.assertTrue(saved_state["original_present"])
                 self.assertEqual(saved_state["original_status_line"], user_original)
 
-                with mock.patch.object(agy_module.subprocess, "Popen") as popen:
+                with mock.patch.object(subprocess, "Popen") as popen:
                     out = render(
                         b'{"model":{"display_name":"Gemini 4 Carbon"}}', color=False
                     )

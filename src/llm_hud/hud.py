@@ -30,6 +30,8 @@ class UsageWindow:
     resets_at: float | None = None
     age_seconds: float | None = None
     remaining: float | None = None
+    # Counted quotas have no denominator. Never represent them as a percentage.
+    remaining_amount: int | None = None
 
 
 @dataclass(frozen=True)
@@ -134,6 +136,8 @@ def _percent_value(value: float | None) -> int | None:
 
 
 def _percent(value: float | None) -> str:
+    if value is not None and math.isfinite(value) and value > 100:
+        return f"{value:.0f}%"
     rounded = _percent_value(value)
     return "--" if rounded is None else f"{rounded}%"
 
@@ -179,6 +183,8 @@ def _window_segment(
     show_age: bool = True,
     show_reset: bool = True,
     label_width: int = 2,
+    compact: bool = False,
+    bar_width: int = BAR_WIDTH,
 ) -> str:
     used = window.used
     if used is not None and math.isnan(used):
@@ -190,6 +196,11 @@ def _window_segment(
     # describes a window that no longer exists.  Report missing data rather
     # than a percentage that is certainly wrong.
     expired = window.resets_at is not None and now > window.resets_at
+    if window.remaining_amount is not None:
+        amount = "--" if expired else f"{window.remaining_amount} left"
+        reset = "pending" if expired else _reset_text(window)
+        suffix = "  " + _style(f"↻ {reset}", "2", color) if show_reset and reset else ""
+        return f"{window.label}  {amount}{suffix}"
     if expired:
         used = None
         remaining = None
@@ -203,12 +214,16 @@ def _window_segment(
         filled = 0
     else:
         bounded = max(0.0, min(100.0, shown))
-        filled = max(0, min(BAR_WIDTH, int(bounded / 10 + 0.5)))
+        filled = int(bounded * bar_width / 100 + 0.5)
     # A stale window drops to the dim tone so the usage colors only ever speak
     # for a current observation.
     risk = 100.0 - remaining if remaining is not None else used
     tone = "2" if stale else _used_color(risk)
-    bar = _style("█" * filled, tone, color) + _style("░" * (BAR_WIDTH - filled), "2", color)
+    if compact:
+        direction = "left" if remaining is not None else "used"
+        summary = "--" if shown is None else f"{_percent(shown)} {direction}"
+        return _style(f"{window.label} {summary}", tone, color)
+    bar = _style("█" * filled, tone, color) + _style("░" * (bar_width - filled), "2", color)
     percent = _style(f"{_percent(shown):>4}", tone, color)
     # A stale window trades "used" for the age marker, so it occupies the same
     # width as the current one it replaces and going stale never reflows the
@@ -229,6 +244,20 @@ def _window_segment(
     return "  ".join(parts)
 
 
+def window_text(window: UsageWindow) -> tuple[str, str, str | None]:
+    """Compact status, semantic color and separate reset label for a host UI."""
+    now = _now()
+    remaining = window.remaining
+    risk = window.used if remaining is None else 100.0 - remaining
+    reset = _reset_text(window)
+    if window.resets_at is not None and now > window.resets_at:
+        risk = None
+        reset = "pending"
+    color = {"31": "red", "33": "yellow", "32": "green"}.get(_used_color(risk), "status-metadata")
+    segment = _window_segment(window, False, now, show_reset=False, bar_width=5)
+    return " ".join(segment.split()), color, reset
+
+
 def render_hud(snapshot: HudSnapshot, color: bool = True) -> str:
     columns = snapshot.columns if snapshot.columns and snapshot.columns > 0 else 120
     provider = _sanitize(snapshot.provider)
@@ -246,7 +275,10 @@ def render_hud(snapshot: HudSnapshot, color: bool = True) -> str:
         available = columns - prefix - 3
         cwd = _truncate_left(cwd, available) if available >= 2 else None
 
-    header_parts = [_style(provider, "1;38;5;208", color)]
+    if model:
+        available = columns - _display_width(provider) - 3
+        model = _truncate_left(model, available) if available >= 2 else None
+    header_parts = [_style(_truncate_left(provider, columns), "1;38;5;208", color)]
     if model:
         header_parts.append(model)
     if cwd:
@@ -288,5 +320,10 @@ def render_hud(snapshot: HudSnapshot, color: bool = True) -> str:
             segment = _window_segment(window, color, now, label_width=width, **options)
             if _display_width(segment) <= columns:
                 break
+        else:
+            segment = _window_segment(window, color, now, show_reset=False, compact=True)
+            if _display_width(segment) > columns:
+                # Avoid showing a truncated number as a different quantity.
+                segment = _truncate_left(window.label + " --", columns)
         lines.append(segment)
     return "\n".join([header, *lines])
