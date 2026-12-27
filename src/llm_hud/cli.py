@@ -217,11 +217,21 @@ def _probe_version(command: str) -> tuple[str, bool, str | None]:
     return version, True, None
 
 
-def command_doctor(_: argparse.Namespace) -> int:
+def command_doctor(args: argparse.Namespace | None) -> int:
+    selected = getattr(args, "provider", "all")
+    quota = getattr(args, "quota", False)
+    live = getattr(args, "live", False) or quota
+    if live:
+        from llm_hud.diagnostics import QUOTA_PROVIDERS, live_checks
+
+        if quota and selected != "all" and selected not in QUOTA_PROVIDERS:
+            print("--quota supports codex and agy only", file=sys.stderr)
+            return 2
     healthy = True
-    for provider in providers():
+    checked = False
+    quota_checked = False
+    for provider in _selected(selected, include_unavailable=True):
         executable = provider.executable()
-        available = executable is not None
         configured, detail = provider.configured()
         if provider.capabilities.integration == "builtin":
             state = "built in" if configured else "not available"
@@ -240,10 +250,25 @@ def command_doctor(_: argparse.Namespace) -> int:
                 detail += f". This integration needs {provider.command} {required} or later"
                 executable_healthy = False
         print(f"{provider.id}: {installed}; {state}; {detail}")
-        if not available and (configured or provider.has_recovery_records()):
+        if executable is None:
+            if selected != "all" or configured or provider.has_recovery_records():
+                healthy = False
+        elif not configured or not executable_healthy:
             healthy = False
-        elif available and (not configured or not executable_healthy):
-            healthy = False
+        elif live:
+            checked = True
+            check_quota = quota and provider.id in QUOTA_PROVIDERS
+            quota_checked |= check_quota
+            for result in live_checks(provider.id, executable, quota=check_quota):
+                print(f"  [{result.status}] {result.message}")
+                if result.status == "fail":
+                    healthy = False
+    if live and not checked:
+        print("No configured and available CLI to check.", file=sys.stderr)
+        return 1
+    if quota and not quota_checked:
+        print("No configured Codex or Antigravity CLI to check quotas.", file=sys.stderr)
+        return 1
     return 0 if healthy else 1
 
 
@@ -354,6 +379,11 @@ def build_parser() -> argparse.ArgumentParser:
     uninstall.set_defaults(handler=command_uninstall)
 
     doctor = subparsers.add_parser("doctor", help="check provider integrations")
+    doctor.add_argument("--provider", choices=("all", *PROVIDER_IDS), default="all")
+    doctor.add_argument("--live", action="store_true",
+                        help="check client settings and replay local HUD samples without opening a chat")
+    doctor.add_argument("--quota", action="store_true",
+                        help="also query account quotas via Codex and agy (implies --live)")
     doctor.set_defaults(handler=command_doctor)
 
     render_parser = subparsers.add_parser("render", help="render a provider HUD")

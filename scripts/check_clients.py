@@ -95,7 +95,7 @@ def check(home: Path, clients: dict[str, str]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(seed[key])
     hud("install")
-    print(hud("doctor").strip())
+    print(hud("doctor", "--live").strip())
     if "codex" in clients:
         cli = clients["codex"]
         run(cli, "app-server", "--strict-config", "--print-startup-config")

@@ -87,6 +87,7 @@ jobs:
           tests.test_codex_mcp
           tests.test_codex_watch
           tests.test_compatibility
+          tests.test_diagnostics
           tests.test_hud
           tests.test_kimi
           tests.test_kiro
