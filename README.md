@@ -24,7 +24,7 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 
 需要恢复所有客户端的原有设置时，执行 `llm-hud uninstall`。此操作会保留程序本身。**发生冲突请先保留备份**，按[恢复指南](docs/recovery.md)处理。
 
-> 从 1.0.0 升级到 [1.1.0](https://github.com/codermali/llm-hud/releases/tag/v1.1.0) 可直接重跑安装命令。新版本的 `--forget` 必须明确指定 `--provider`，请检查相关自动化脚本。普通卸载用法不变。开发者也可[从源码安装](docs/installation.md#从源码验证当前分支)。
+> 升级到 [1.2.0](https://github.com/codermali/llm-hud/releases/tag/v1.2.0) 可直接重跑安装命令。图形底栏仍需主动启用。从 1.1.0 起， `--forget` 必须明确指定 `--provider`，请检查相关自动化脚本。普通卸载用法不变。开发者也可[从源码安装](docs/installation.md#从源码验证当前分支)。
 
 ## 客户端支持
 
@@ -45,8 +45,8 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 | 目的 | 命令 |
 | --- | --- |
 | 检查 CLI 版本、配置和恢复记录 | `llm-hud doctor` |
-| 本机诊断并回放样本（开发版） | `llm-hud doctor --live`，可加 `--provider codex` 限定工具 |
-| 通过客户端查询可读额度窗口数（开发版） | `llm-hud doctor --quota`，可选 `--provider codex` 或 `--provider agy` |
+| 本机诊断并回放样本 | `llm-hud doctor --live`，可加 `--provider codex` 限定工具 |
+| 通过客户端查询可读额度窗口数 | `llm-hud doctor --quota`，可选 `--provider codex` 或 `--provider agy` |
 | 查看工具与能力 | `llm-hud providers` |
 | 重新配置已检测工具 | `llm-hud install` |
 | 只配置 Claude | `llm-hud install --provider claude` |
@@ -59,7 +59,7 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 
 ## Codex 的两种可选图形显示
 
-- **会话内**　开发版使用 `llm-hud codex-footer enable` 启用，`llm-hud codex-footer native` 切回原生，`llm-hud codex-footer restore` 恢复原选择。切换后重启 Codex。支持 MCP 状态栏的 Codex 可直接显示当前线程的上下文和默认额度组。1.1.0 需要手动注册并在 `/statusline` 选择 **LLM HUD**。[启用与移除步骤](docs/compatibility.md#可选的会话内图形底栏)
+- **会话内**　使用 `llm-hud codex-footer enable` 启用，`llm-hud codex-footer native` 切回原生，`llm-hud codex-footer restore` 恢复原选择。切换后重启 Codex。支持 MCP 状态栏的 Codex 可直接显示当前线程的上下文和默认额度组。仍使用 1.1.0 时，需手动注册并在 `/statusline` 选择 **LLM HUD**。[启用与移除步骤](docs/compatibility.md#可选的会话内图形底栏)
 - **独立终端**　运行 `llm-hud watch codex`，由本地 Codex App Server 读取当前账号的额度组。默认每 30 秒刷新，可用 `--interval 10` 调整，按 Ctrl-C 退出。多个额度组会分块显示。
 
 ## 配置与恢复

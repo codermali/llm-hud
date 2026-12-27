@@ -43,7 +43,7 @@ llm-hud uninstall --provider claude --forget
 
 ## 完整移除
 
-1. 如果使用开发版的 `codex-footer enable` 或 `native`，先执行 `llm-hud codex-footer restore`。它会恢复第一次切换前的选择，仅移除本项目新建的注册。若遇到冲突，保留 `providers/codex-footer.json` 及对应日志，核对 `tui.status_line_provider` 和 `mcp_servers.llm-hud` 的改动后重试。如果手动注册过 [Codex MCP 底栏](compatibility.md)，先在 `/statusline` 切回默认或之前的提供方，再移除自己的 MCP 注册。停止前台 watch。普通卸载不会代管手动注册的服务。
+1. 如果用过 1.2.0 引入的 `codex-footer enable` 或 `codex-footer native`，先执行 `llm-hud codex-footer restore`。它会恢复第一次切换前的选择，仅移除本项目新建的注册。若遇到冲突，保留 `providers/codex-footer.json` 及对应日志，核对 `tui.status_line_provider` 和 `mcp_servers.llm-hud` 的改动后重试。如果手动注册过 [Codex MCP 底栏](compatibility.md)，先在 `/statusline` 切回默认或之前的提供方，再移除自己的 MCP 注册。停止前台 watch。普通卸载不会代管手动注册的服务。
 2. 执行 `llm-hud uninstall`，它会尝试恢复所有受管客户端，包括已从 PATH 移除的客户端。若有冲突或错误，先按上文处理。核对各配置文件，确认不再指向即将删除的启动器。
 3. 使用默认托管安装时，只删除 `~/.local/bin/llm-hud` 这个启动器文件。确认 `~/.local/share/llm-hud` 是含 `.llm-hud-install-root` 标记的独立托管目录后，才可清理该目录。确认不再需要备份后，可清理 `~/.config/llm-hud` 中本项目的状态。
 4. 使用自定义目录时替换为实际路径。不要删除共享的 `LLM_HUD_BIN_DIR`。源码模式将 `LLM_HUD_INSTALL_DIR` 指向 Git 检出目录时，保留整个源码目录。使用包管理器安装的程序由相应包管理器移除。

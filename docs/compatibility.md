@@ -16,9 +16,9 @@
 
 运行 `llm-hud doctor` 可检查命令、版本、用户配置和恢复记录。若能识别版本号，会检查 Claude、Codex 和 Kiro 的基础版本门槛。它不会登录、发起模型请求、读取额度、启动 MCP，或推断当前会话的最终配置。安装客户端后应重新打开会话。
 
-## 本机诊断（开发版）
+## 本机诊断（1.2.0 起）
 
-以下选项需要使用当前源码，1.1.0 发布包尚未包含。在仓库根目录可用 `python3 bin/llm-hud` 代替 `llm-hud`。
+使用 `llm-hud --version` 确认版本为 1.2.0 或更高。在仓库根目录可用 `python3 bin/llm-hud` 代替 `llm-hud`。
 
 ```bash
 llm-hud doctor --provider kiro
@@ -37,7 +37,7 @@ llm-hud doctor --quota --provider agy
 
 安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。若有旧命令，最多等待 5 秒并显示其输出，再显示本项目的 HUD。解除集成时恢复原值。
 
-- 仅在已信任的工作区内执行命令。首轮响应前上下文百分比可能为空，此时隐藏 `ctx`。默认按 `COLUMNS` 减去四列及用户额外边距安排内容。开发版在三组指标放不下时会先收紧间距，再等比例缩短图形条，优先保留百分比与已用或剩余方向。
+- 仅在已信任的工作区内执行命令。首轮响应前上下文百分比可能为空，此时隐藏 `ctx`。默认按 `COLUMNS` 减去四列及用户额外边距安排内容。从 1.2.0 起，三组指标放不下时会先收紧间距，再等比例缩短图形条，优先保留百分比与已用或剩余方向。
 - [Claude 状态栏字段](https://code.claude.com/docs/en/statusline#available-data)中，Pro、Max、Ultra 可以分别返回 5 小时或 7 天用量。配置支出上限的网关可以返回 `spend_limit`。HUD 将支出显示为 `spend` 已用百分比，超额时保留超过 100% 的读数，条形图最多填满。
 - 刷新计时器只触发重绘。缓存记录本机最近见过的“百分比与重置时间”组合，每个窗口最多六组，最长保留七天。相同组合持续两分钟后变暗，`·8m` 表示本机约八分钟前见过该值。多会话、相同读数、缓存轮换或丢失都可能影响年龄。上下文不计龄。
 - 若上游直接移除过期窗口，该窗口随之消失。若仍提供旧窗口，HUD 隐去失效的数字，空间允许时标注 `↻ pending`。脚本不自行查询账号。可用 [`/usage`](https://code.claude.com/docs/en/commands) 核对。
@@ -57,9 +57,9 @@ status_line = ["model-with-reasoning", "current-dir", "five-hour-limit", "weekly
 
 ### 可选的会话内图形底栏
 
-#### 一条命令切换（开发版）
+#### 一条命令切换（1.2.0 起）
 
-在开发版中使用以下命令。1.1.0 用户可使用后面的手动步骤。每次切换后重启 Codex。
+1.1.0 用户可使用后面的手动步骤。每次切换后重启 Codex。
 
 ```bash
 llm-hud codex-footer status    # 查看用户级选择和恢复记录
