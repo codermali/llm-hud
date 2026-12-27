@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pyte
@@ -27,6 +28,28 @@ ROOT = Path(__file__).resolve().parents[1]
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
+
+
+@contextmanager
+def temporary_home():
+    directory = tempfile.TemporaryDirectory(prefix="llm-hud-tui-")
+    try:
+        yield Path(directory.name).resolve()
+    finally:
+        # Windows can keep a short-lived handle open after the client exits.
+        # Only retry sharing violations and never silently skip cleanup.
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                directory.cleanup()
+                break
+            except PermissionError as error:
+                if (
+                    getattr(error, "winerror", None) not in (32, 33)
+                    or time.monotonic() >= deadline
+                ):
+                    raise
+                time.sleep(0.25)
 
 
 class Terminal:
@@ -66,6 +89,9 @@ class Terminal:
                     break
                 self.send("\x03")
                 time.sleep(0.3)
+            deadline = time.monotonic() + 5
+            while self.process.isalive() and time.monotonic() < deadline:
+                time.sleep(0.1)
         finally:
             self.process.close(force=True)
 
@@ -163,9 +189,15 @@ def environment(home: Path, provider: str, exe: str) -> dict[str, str]:
 def check_codex(home: Path, cwd: Path, env: dict[str, str], exe: str):
     from tomllib import loads
 
+    # The footer is a standalone MCP server. Isolate its test from unrelated
+    # background marketplace fetches that can outlive the ConPTY session.
+    env.update(GIT_ALLOW_PROTOCOL="file", GIT_TERMINAL_PROMPT="0")
     config = home / ".codex/config.toml"
     config.parent.mkdir(exist_ok=True)
-    config.write_text('[tui]\nstatus_line = ["current-dir"]\n', encoding="utf-8")
+    config.write_text(
+        '[features]\nplugins = false\n[tui]\nstatus_line = ["current-dir"]\n',
+        encoding="utf-8",
+    )
     profile = config.with_name("hudtest.config.toml")
     profile.write_text(
         'model_provider = "hudtest"\nmodel = "gpt-5.4"\n'
@@ -390,8 +422,7 @@ def main():
             args.provider == "codex" and exe.lower().endswith(".exe"),
             "Windows smoke requires native codex.exe",
         )
-    with tempfile.TemporaryDirectory(prefix="llm-hud-tui-") as tmp:
-        home = Path(tmp).resolve()
+    with temporary_home() as home:
         cwd = home / "hud-smoke"
         cwd.mkdir()
         env = environment(home, args.provider, exe)

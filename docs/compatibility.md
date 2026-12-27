@@ -4,12 +4,12 @@
 
 ## 支持范围
 
-最近复查于 2026-12-27，平台为 macOS arm64。最低版本依据功能首次出现的记录，实测版本仅代表当次覆盖。Codex MCP 底栏、Antigravity 计数额度和 Claude 网关支出从 LLM HUD 1.1.0 开始支持。
+最近复查于 2026-12-27。主测试环境为 macOS arm64，另在 Linux 上验证公开客户端，在原生 Windows 上验证 Codex。最低版本依据功能首次出现的记录，实测版本仅代表当次覆盖。Codex MCP 底栏、Antigravity 计数额度和 Claude 网关支出从 LLM HUD 1.1.0 开始支持。
 
 | 客户端 | 功能起点 | 验证版本 | 验证内容与边界 |
 | --- | --- | --- | --- |
 | Claude Code | 自定义命令 1.0.71，额度 2.1.80，终端宽度 2.1.153，网关支出 2.1.251 | 2.1.358 | 公开客户端在真实终端完成两轮本机流式对话，状态栏随响应更新。订阅额度只做样本回放 |
-| Codex CLI | [原生字段 0.99.0](https://github.com/openai/codex/releases/tag/rust-v0.99.0)，watch 曾验证 0.153.2，MCP 使用 0.180.0 验证 | 0.180.0 | 原生配置、实际终端、MCP 注册与选择、真实周额度读取。多组、过期和双窗口采用回放 |
+| Codex CLI | [原生字段 0.99.0](https://github.com/openai/codex/releases/tag/rust-v0.99.0)，watch 曾验证 0.153.2，MCP 使用 0.180.0 验证 | 0.180.0 | macOS 实测账号周额度。Windows ConPTY 验证图形和原生底栏切换、配置恢复。多组、过期和双窗口采用回放 |
 | Antigravity CLI | 早期验证 1.5.29 | 1.6.4 | 启动界面与账号用量命令分别验证，模型切换和计数额度使用样本 |
 | Kiro CLI | [会话 Credits 3.1.0](https://kiro.dev/changelog/cli/3-1/) | 3.14.0 | 客户端读回两套界面的六个开关，TUI 实测可见套餐用量和剩余 Credits。未逐套餐验证 |
 | Kimi Code CLI | 内置工具栏，无额外要求 | 2.11.0、2.11.1 | 验证内置工具栏、临时工作区对话、`/status`、`/usage` 和配置保留。未查询真实套餐余额 |
@@ -86,7 +86,7 @@ llm-hud codex-footer restore   # 恢复第一次切换前的选择
    codex mcp add llm-hud -- "$HOME/.local/bin/llm-hud" mcp codex
    ```
 
-   自定义安装请替换为启动器的绝对路径。原生 Windows 在 Git Bash 中可通过 Bash 启动托管脚本，需确保 Codex 能找到 Git Bash。此组合尚未实机验证。
+   自定义安装请替换为启动器的绝对路径。原生 Windows 在 Git Bash 中可通过 Bash 启动托管脚本，需确保 Codex 能找到 Git Bash。已在 GitHub 托管 Windows 环境用真实 Codex 0.180.0 验证受管启动器、MCP 底栏显示和切回原生的流程，未使用订阅账号。
 
    ```bash
    codex mcp add llm-hud -- "$(cygpath -m "$(command -v bash)")" "$(cygpath -m "$HOME/.local/bin/llm-hud")" mcp codex
