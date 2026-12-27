@@ -28,6 +28,8 @@ jobs:
           python-version: "3.14"
       - name: Install current Homebrew clients
         run: |
+          # The hosted image can carry an older catalog and disable automatic updates.
+          brew update --quiet
           brew install --cask claude-code codex antigravity-cli kiro-cli
           brew install kimi-code
       - name: Check installed clients without signing in
