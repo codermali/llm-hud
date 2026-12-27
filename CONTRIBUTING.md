@@ -36,7 +36,8 @@ src/llm_hud/
 ├── _tomllib.py                  标准库与内置 Tomli 的兼容入口
 ├── _vendor/tomli/               Python 3.9/3.10 使用的 TOML 解析器
 ├── _version.py                  唯一版本号来源
-├── cli.py                       命令行入口
+├── cli.py                       命令行入口与渲染快速路径
+├── diagnostics.py               显式启用的本机检查和额度诊断
 ├── codex_app_server.py          Codex App Server 进程与 stdio 请求
 ├── codex_watch.py               前台额度面板
 ├── codex_mcp.py                 可选的 Codex MCP 状态栏服务
@@ -60,6 +61,7 @@ src/llm_hud/
     ├── base.py                  provider 接口与共享事务协议
     ├── claude.py                Claude Code 集成
     ├── codex.py                 Codex CLI 原生状态栏集成
+    ├── codex_footer.py          选择底栏、注册和恢复
     ├── kimi.py                  Kimi CLI 内置工具栏声明
     └── kiro.py                  Kiro CLI 原生状态栏集成
 tests/                           单元、安装事务和跨版本协议测试
@@ -98,7 +100,7 @@ python3.9 scripts/verify_distribution.py dist
 ## 检查上游客户端
 
 ```bash
-python3 -m unittest -v tests.test_compatibility tests.test_codex_mcp
+python3 -m unittest -v tests.test_compatibility tests.test_codex_mcp tests.test_codex_footer tests.test_diagnostics
 python3 scripts/check_clients.py
 python3 scripts/check_clients.py --require-all
 ```
