@@ -31,7 +31,7 @@
 - stable dispatcher 与 runtime-control 的固定位置和接口；
 - launcher state；
 - runtime trash 和 repair-backup records；
-- Claude/Codex/Antigravity/Kiro provider state 与 transaction journal。
+- Claude、Codex、Antigravity、Kiro 和独立的 Codex 图形底栏恢复记录及事务日志。
 
 `~/.config/llm-hud/observations/claude.json` 不在这份清单里。它为每个 Claude 窗口保留最多六组近期读数、重置时间与首次见到该组合的时间，不记录会话标识，只用于在 HUD 上标注观测新鲜度，属于可丢弃缓存：损坏、schema 不认、目录不可写或时钟回拨，一律降级成"没有新鲜度信息"并照常渲染，因此不需要跨版本兼容保证，也不参与 `tests/test_state_abi.py` 的合同。
 
@@ -41,9 +41,9 @@ activation v1 继续使用三字段磁盘格式。当前实现只使用 active �
 
 当前合同由 `tests/test_state_abi.py` 固定：
 
-- N-1 兼容性基线是上一个正式发布版本 v1.1.0（`PREVIOUS_RELEASE_WRITES` 包含 Claude schema 2、Codex、Antigravity 与 Kiro schema 1）；
+- N-1 兼容性基线已推进到 v1.2.0，`PREVIOUS_RELEASE_WRITES` 与 `CURRENT_WRITES` 分别固定上一版和当前写入的五类记录。
 - Claude 读取 schema 1、2，写 schema 2；
-- Codex 读取并写 schema 1；
+- Codex 原生底栏和可选的 `codex-footer` 各自读取并写 schema 1。两者共用写锁，各自保存恢复记录和事务日志。
 - Antigravity（`agy`）与 Kiro（`kiro`）均读取并写 schema 1；
 - provider transaction journal 使用 schema 1。
 

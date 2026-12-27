@@ -8,11 +8,14 @@ readable, update the pins here, and describe the migration in the commit.
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from llm_hud.providers import agy, claude, codex, kiro
+from llm_hud import _tomllib as tomllib
+from llm_hud.providers import agy, claude, codex, codex_footer, kiro
 from llm_hud.providers.agy import AgyProvider, render as render_agy
 from llm_hud.providers.claude import ClaudeProvider, render
 from llm_hud.providers.codex import CodexProvider
@@ -21,16 +24,30 @@ from llm_hud.storage import JOURNAL_SCHEMAS
 from tests.support import Environment
 
 
-# Schemas written by the previous release (v1.1.0), plus the schemas written by
+# Schemas written by the previous release (v1.2.0), plus the schemas written by
 # the current tree. Advance these pins after every release: the current runtime
 # must continue to read N-1 state during an upgrade.
-PREVIOUS_RELEASE_WRITES = {"claude": 2, "codex": 1, "agy": 1, "kiro": 1}
-CURRENT_WRITES = {"claude": 2, "codex": 1, "agy": 1, "kiro": 1}
+PREVIOUS_RELEASE_WRITES = {
+    "claude": 2,
+    "codex": 1,
+    "codex-footer": 1,
+    "agy": 1,
+    "kiro": 1,
+}
+CURRENT_WRITES = {"claude": 2, "codex": 1, "codex-footer": 1, "agy": 1, "kiro": 1}
 
 
 class StateAbiTests(unittest.TestCase):
     def test_previous_release_schemas_stay_readable(self):
-        modules = {"claude": claude, "codex": codex, "agy": agy, "kiro": kiro}
+        modules = {
+            "claude": claude,
+            "codex": codex,
+            "codex-footer": codex_footer,
+            "agy": agy,
+            "kiro": kiro,
+        }
+        self.assertEqual(set(modules), set(CURRENT_WRITES))
+        self.assertIn("codex-footer", PREVIOUS_RELEASE_WRITES)
         for baseline in (PREVIOUS_RELEASE_WRITES, CURRENT_WRITES):
             for provider_id, schema in baseline.items():
                 self.assertIn(schema, modules[provider_id].STATE_SCHEMAS, provider_id)
@@ -41,6 +58,8 @@ class StateAbiTests(unittest.TestCase):
             root = Path(directory)
             config = root / "config.toml"
             config.write_text("[tui]\n")
+            launcher = root / ("llm-hud.exe" if os.name == "nt" else "llm-hud")
+            launcher.touch(mode=0o755)
             with Environment(
                 LLM_HUD_CLAUDE_SETTINGS=str(root / "settings.json"),
                 LLM_HUD_CODEX_CONFIG=str(config),
@@ -50,6 +69,9 @@ class StateAbiTests(unittest.TestCase):
             ):
                 ClaudeProvider().install("/opt/llm-hud")
                 CodexProvider().install("ignored")
+                with mock.patch.object(codex_footer, "_check_support"):
+                    result = codex_footer.codex_footer("enable", str(launcher))
+                    self.assertEqual(result.status, "installed", result.message)
                 AgyProvider().install("/opt/llm-hud")
                 KiroProvider().install("ignored")
             providers_dir = root / "state" / "providers"
@@ -58,6 +80,104 @@ class StateAbiTests(unittest.TestCase):
                     (providers_dir / f"{provider_id}.json").read_text()
                 )
                 self.assertEqual(written["schema"], schema, provider_id)
+
+    def test_restore_frozen_v120_footer_without_using_current_writer(self):
+        # Freeze the released representation. Generating it with today's
+        # installer would let matching reader/writer regressions go unnoticed.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            config = root / "config.toml"
+            providers = root / "state" / "providers"
+            providers.mkdir(parents=True)
+            state = providers / "codex-footer.json"
+            journal = providers / "codex-footer.journal.json"
+            binary = (root / "bin" / "llm-hud").as_posix()
+            old = {
+                "schema": 1,
+                "config_path": str(config),
+                "original": {"server": "previous", "tool": "display"},
+                "installed": {"server": "llm-hud", "tool": "llm_hud_statusline"},
+                "created_server": {"command": binary, "args": ["mcp", "codex"]},
+            }
+            installed = (
+                f'mcp_servers.llm-hud = {{ command = {json.dumps(binary)}, args = ["mcp", "codex"] }}\n'
+                '[tui]\nstatus_line = ["git-branch"]\n'
+                'status_line_provider = {server="llm-hud",tool="llm_hud_statusline"}\n'
+                '[mcp_servers.previous]\ncommand="existing"\n'
+            )
+            with Environment(
+                LLM_HUD_STATE_DIR=str(root / "state"),
+                LLM_HUD_CODEX_CONFIG=str(config),
+                LLM_HUD_CODEX_BIN="",
+            ):
+                for interrupted in (False, True):
+                    with self.subTest(interrupted=interrupted):
+                        config.write_text(installed, encoding="utf-8")
+                        state.write_text(json.dumps(old), encoding="utf-8")
+                        if interrupted:
+                            journal.write_text(
+                                json.dumps(
+                                    {
+                                        "schema": 1,
+                                        "op": "install",
+                                        "previous_state": None,
+                                        "pending_state": old,
+                                    }
+                                ),
+                                encoding="utf-8",
+                            )
+                        result = codex_footer.codex_footer("restore", "")
+                        self.assertEqual(result.status, "uninstalled", result.message)
+                        parsed = tomllib.loads(config.read_text(encoding="utf-8"))
+                        self.assertEqual(
+                            parsed["tui"]["status_line_provider"], old["original"]
+                        )
+                        self.assertEqual(parsed["tui"]["status_line"], ["git-branch"])
+                        self.assertEqual(
+                            parsed["mcp_servers"], {"previous": {"command": "existing"}}
+                        )
+                        self.assertFalse(state.exists())
+                        self.assertFalse(journal.exists())
+
+    def test_future_footer_journal_or_state_blocks_both_config_writers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "config.toml"
+            config.write_bytes(b"[tui]\n")
+            records = root / "providers"
+            records.mkdir()
+            state = records / "codex-footer.json"
+            journal = records / "codex-footer.journal.json"
+            future = {"schema": 99, "config_path": str(config)}
+            with Environment(
+                LLM_HUD_STATE_DIR=str(root), LLM_HUD_CODEX_CONFIG=str(config)
+            ):
+                for on_disk in (False, True):
+                    with self.subTest(on_disk=on_disk):
+                        if on_disk:
+                            state.write_text(json.dumps(future))
+                        journal.write_text(
+                            json.dumps(
+                                {
+                                    "schema": 1,
+                                    "op": "install",
+                                    "previous_state": None,
+                                    "pending_state": future,
+                                }
+                            )
+                        )
+                        prior = journal.read_bytes()
+                        for result in (
+                            codex_footer.codex_footer("restore", ""),
+                            CodexProvider().install("ignored"),
+                            CodexProvider().uninstall(),
+                        ):
+                            self.assertTrue(result.failed, result.message)
+                        self.assertEqual(config.read_bytes(), b"[tui]\n")
+                        self.assertEqual(journal.read_bytes(), prior)
+                        self.assertEqual(state.exists(), on_disk)
+                        if on_disk:
+                            self.assertEqual(json.loads(state.read_text()), future)
 
     def test_future_schema_state_keeps_render_alive_and_blocks_writes(self):
         original_config = '[tui]\nstatus_line = ["current-dir"]\n'
