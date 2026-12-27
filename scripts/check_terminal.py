@@ -195,7 +195,17 @@ def check_codex(home: Path, cwd: Path, env: dict[str, str], exe: str):
         )
     require(registration["args"][-2:] == ["mcp", "codex"], "unexpected MCP command")
     run(bash, launcher.as_posix(), "doctor", "--live", "--provider", "codex")
-    argv = [exe, "--no-daemon", "--strict-config", "-p", "hudtest"]
+    # A new, empty Windows folder otherwise opens the first-run sandbox setup
+    # dialog. Both sessions only need to display the footer.
+    argv = [
+        exe,
+        "--no-daemon",
+        "--strict-config",
+        "--sandbox",
+        "read-only",
+        "-p",
+        "hudtest",
+    ]
     with Terminal(argv, cwd, env) as ui:
         ui.wait(
             "LLM HUD in the Codex footer",
