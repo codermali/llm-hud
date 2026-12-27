@@ -33,7 +33,7 @@
 - runtime trash 和 repair-backup records；
 - Claude/Codex/Antigravity/Kiro provider state 与 transaction journal。
 
-`~/.config/llm-hud/observations/claude.json` 不在这份清单里。它记录 Claude Code 上次报告的额度数值与首次见到该数值的时间，只用于在 HUD 上标注观测新鲜度，属于可丢弃缓存：损坏、schema 不认、目录不可写或时钟回拨，一律降级成"没有新鲜度信息"并照常渲染，因此不需要跨版本兼容保证，也不参与 `tests/test_state_abi.py` 的合同。
+`~/.config/llm-hud/observations/claude.json` 不在这份清单里。它为每个 Claude 窗口保留最多六组近期读数、重置时间与首次见到该组合的时间，不记录会话标识，只用于在 HUD 上标注观测新鲜度，属于可丢弃缓存：损坏、schema 不认、目录不可写或时钟回拨，一律降级成"没有新鲜度信息"并照常渲染，因此不需要跨版本兼容保证，也不参与 `tests/test_state_abi.py` 的合同。
 
 activation v1 继续使用三字段磁盘格式。当前实现只使用 active 字段；读取旧记录时会校验但忽略历史 previous 字段，任何新写入都把第三字段规范化为 `-`。
 
@@ -41,13 +41,13 @@ activation v1 继续使用三字段磁盘格式。当前实现只使用 active �
 
 当前合同由 `tests/test_state_abi.py` 固定：
 
-- N-1 兼容性基线是上一个正式发布版本 v0.5.0（`PREVIOUS_RELEASE_WRITES` 包含 Claude schema 2 与 Codex schema 1）；
+- N-1 兼容性基线是上一个正式发布版本 v1.0.0（`PREVIOUS_RELEASE_WRITES` 包含 Claude schema 2、Codex、Antigravity 与 Kiro schema 1）；
 - Claude 读取 schema 1、2，写 schema 2；
 - Codex 读取并写 schema 1；
-- 当前树新增的 Antigravity（`agy`）与 Kiro（`kiro`）均读取并写 schema 1（位于 `CURRENT_WRITES`，首次正式发布后随基线推进写入 `PREVIOUS_RELEASE_WRITES`）；
+- Antigravity（`agy`）与 Kiro（`kiro`）均读取并写 schema 1；
 - provider transaction journal 使用 schema 1。
 
-每次发布后都要推进测试中的 `PREVIOUS_RELEASE_WRITES` 固定值，即使 schema 没有变化。提升当前写出 schema 时，应继续读取上一个正式版本写出的状态；未知的未来 schema 必须让 HUD 渲染热路径继续工作，同时让常规 `install`/`uninstall` 配置操作 fail closed 并保留原文件。显式的 `uninstall --forget` 是由用户决定放弃恢复记录的例外。
+每次发布后都要推进测试中的 `PREVIOUS_RELEASE_WRITES` 固定值，即使 schema 没有变化。提升当前写出 schema 时，应继续读取上一个正式版本写出的状态；未知的未来 schema 必须让 HUD 渲染热路径继续工作，同时让常规 `install`/`uninstall` 配置操作 fail closed 并保留原文件。用户明确执行 `uninstall --provider <名称> --forget` 时才放弃恢复记录，全部放弃要指定 `--provider all`。升级 1.0.0 的脚本时要注明此变化。
 
 Windows 无法可靠保留 POSIX executable bit。runtime digest 只在 Windows 对协议中固定的 `bin/llm-hud` 使用规范 executable 标志，package validator 与冻结 stable control 必须保持同构。涉及 marker 大小、换行或精确恢复快照时，还要区分文本 ABI 的换行归一化与 binary snapshot 的逐字节语义。
 
@@ -62,6 +62,14 @@ Claude、Codex、Antigravity（`agy`）与 Kiro（`kiro`）的安装状态记录
 - transaction journal 用于恢复 LLM HUD 自身在 state/config 两步写入间发生的受控中断；恢复前会先校验现有 state 与 journal 内 state 的 schema 版本和目标配置路径，遇到未来 schema 或配置目录已切换时一律 fail closed 并保留原状态与 journal。
 
 Claude 与 Antigravity 可能委托安装前已有的 status-line 命令，但该命令是不受信任的外部进程，必须保留超时、失败隔离与 `LLM_HUD_DELEGATING=1` 单层递归熔断（Antigravity 在连续失败 30 次后会停用自定义状态栏，因此委托超时必须小于其 5 秒上限）；Antigravity 启动时会自动剥离等于默认值的 `statusLine` 字段，状态比较必须兼容这一规范化结果。Codex TOML 修改保持 fail-closed：无法证明只改变目标字段时宁可拒绝写入。Kiro 只合并受管的 `usage`、`credits` 与 `sessionCredits` 状态栏布尔开关并保留非受管字段；Codex 与 Kiro 的中断 journal 恢复均按受管字段投影判定，确保中断后用户修改非受管字段不会导致原始恢复快照丢失。
+
+## 客户端兼容性
+
+`providers.CAPABILITIES` 统一声明可执行文件、接入模式、指标、可选命令和有依据的基础版本门槛。加入客户端时应同步更新注册表、[兼容性说明](compatibility.md)与离线样本。基础版本检测只用于诊断，安装仍可为尚未安装的客户端预配置。
+
+Codex 的原生设置、MCP 服务和前台 watch 独立。安装器只管理 `tui.status_line`。MCP 注册及 `status_line_provider` 由用户在 Codex 中管理。服务仅消费当前资源请求的快照，不能从其他会话或额度组补数，也不能主动再开 App Server。协议变更应覆盖资源发现、缺失字段、切换线程、超长消息和 EOF 退出。
+
+`clients.yml` 在每周一 UTC 02:17 或手工触发时使用 Homebrew 当时可用的客户端。该任务独立于发布门槛。失败时区分下载或命令启动问题、配置格式变更和实际显示差异。更改最近验证版本前，按贡献指南记录真实界面、配置读回和样本回放的范围。
 
 ## 发布前检查
 

@@ -1,0 +1,85 @@
+# 客户端兼容性
+
+[安装与使用](../README.md) · [恢复与排查](recovery.md) · [开发检查](../CONTRIBUTING.md)
+
+## 支持范围
+
+最近复查于 2026-12-27，平台为 macOS arm64。最低版本依据功能首次出现的记录，实测版本仅代表当次覆盖。表中的 MCP、计数额度和网关支出支持属于当前源码，使用发布包时请核对对应版本的说明。
+
+| 客户端 | 功能起点 | 验证版本 | 验证内容与边界 |
+| --- | --- | --- | --- |
+| Claude Code | 自定义命令 1.0.71，额度 2.1.80，终端宽度 2.1.153，网关支出 2.1.251 | 2.1.358 | 真实交互界面及状态栏回调，额度与窄屏使用样本回放，未登录订阅套餐 |
+| Codex CLI | [原生字段 0.99.0](https://github.com/openai/codex/releases/tag/rust-v0.99.0)，watch 曾验证 0.153.2，MCP 使用 0.180.0 验证 | 0.180.0 | 原生配置、实际终端、MCP 注册与选择、真实周额度读取。多组、过期和双窗口采用回放 |
+| Antigravity CLI | 早期验证 1.5.29 | 1.6.4 | 启动界面与账号用量命令分别验证，模型切换和计数额度使用样本 |
+| Kiro CLI | [会话 Credits 3.1.0](https://kiro.dev/changelog/cli/3-1/) | 3.14.0 | 客户端读回两套界面的六个开关，未逐套餐验证实际余额 |
+| Kimi Code CLI | 内置工具栏，无额外要求 | 2.11.0、2.11.1 | 检测命令，确认配置保留 |
+
+运行 `llm-hud doctor` 可检查命令、版本、用户配置和恢复记录。若能识别版本号，会检查 Claude、Codex 和 Kiro 的基础版本门槛。它不会登录、发起模型请求、读取额度、启动 MCP，或推断当前会话的最终配置。安装客户端后应重新打开会话。
+
+## Claude Code
+
+安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。若有旧命令，最多等待 5 秒并显示其输出，再显示本项目的 HUD。解除集成时恢复原值。
+
+- 仅在已信任的工作区内执行命令。首轮响应前上下文百分比可能为空，此时隐藏 `ctx`。默认按 `COLUMNS` 减去四列及用户额外边距安排内容。
+- [Claude 状态栏字段](https://code.claude.com/docs/en/statusline#available-data)中，Pro、Max、Ultra 可以分别返回 5 小时或 7 天用量。配置支出上限的网关可以返回 `spend_limit`。HUD 将支出显示为 `spend` 已用百分比，超额时保留超过 100% 的读数，条形图最多填满。
+- 刷新计时器只触发重绘。缓存记录本机最近见过的“百分比与重置时间”组合，每个窗口最多六组，最长保留七天。相同组合持续两分钟后变暗，`·8m` 表示本机约八分钟前见过该值。多会话、相同读数、缓存轮换或丢失都可能影响年龄。上下文不计龄。
+- 若上游直接移除过期窗口，该窗口随之消失。若仍提供旧窗口，HUD 隐去失效的数字，空间允许时标注 `↻ pending`。脚本不自行查询账号。可用 [`/usage`](https://code.claude.com/docs/en/commands) 核对。
+
+## Codex CLI
+
+### 原生底栏
+
+默认只管理 `~/.codex/config.toml` 或 `$CODEX_HOME/config.toml` 的以下字段。安装把已有额外项目放在后面，卸载恢复原顺序并保留能够安全识别的新增项。
+
+```toml
+[tui]
+status_line = ["model-with-reasoning", "current-dir", "five-hour-limit", "weekly-limit", "context-remaining"]
+```
+
+[原生底栏](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/chatwidget/status_surfaces.rs)显示剩余比例。账号可能只返回周窗口。项目配置或 profile 会影响实际字段。用户基础配置里的 `tui.status_line_provider` 还可以选择其他底栏。LLM HUD 保留这个选择，并在诊断时指出覆盖。
+
+### 可选的会话内图形底栏
+
+需要支持 [MCP 状态栏协议](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/skills/src/assets/samples/create-statusline/references/statusline.d.ts)的 Codex。先用 `llm-hud mcp --help` 检查当前安装。若 `/statusline` 中没有提供方选择器，继续使用原生底栏或下方的前台面板即可。
+
+1. 先用 `codex mcp list` 确认 `llm-hud` 名称未被其他服务占用。若已占用，可在添加与移除命令中使用其他名称。默认托管安装在 macOS、Linux 或 WSL 中运行以下命令。
+
+   ```bash
+   codex mcp add llm-hud -- "$HOME/.local/bin/llm-hud" mcp codex
+   ```
+
+   自定义安装请替换为启动器的绝对路径。原生 Windows 在 Git Bash 中可通过 Bash 启动托管脚本，需确保 Codex 能找到 Git Bash。此组合尚未实机验证。
+
+   ```bash
+   codex mcp add llm-hud -- "$(cygpath -m "$(command -v bash)")" "$(cygpath -m "$HOME/.local/bin/llm-hud")" mcp codex
+   ```
+
+2. 重新打开 Codex，新建会话，执行 `/statusline`，进入 **Choose a status line provider** 并选择 **LLM HUD**。若使用 profile，请在同一 profile 下完成选择和恢复。
+3. 面板优先显示数字，下一行是模型、目录和重置时间。Codex 控制布局，在行数受限时可能隐藏下一行。无数据时不猜测额度。当前版本[只提供默认 codex 额度组](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/chatwidget/statusline_state/account.rs)。
+4. 恢复时先在选择器切回 **Default status line** 或原提供方，再执行 `codex mcp remove llm-hud` 并重新打开会话。
+
+此服务通过标准输入输出响应 Codex 的读取请求。Codex 管理进程，注册后即使切回原生底栏，Codex 仍可能启动已注册的服务。LLM HUD 只处理传入的当前快照，不写会话记录、不另开 App Server。普通 `llm-hud install` 和 `uninstall` 均不增删 MCP 注册。
+
+### 可选的独立前台面板
+
+```bash
+llm-hud watch codex
+llm-hud watch codex --interval 10
+llm-hud watch codex --once --no-color
+```
+
+通过本地 [Codex App Server](https://learn.chatgpt.com/docs/app-server) 的 `account/rateLimits/read` 查询当前账号。多组分块显示，已用百分比和重置时间按组计算。未知周期显示 `primary` 或 `secondary`，不会猜测时长。目录取自运行 watch 的终端。默认间隔 30 秒，按 Ctrl-C 会一并关闭它启动的服务。此功能依赖 Codex 已登录且账号提供可读取的窗口。
+
+## Antigravity CLI
+
+配置 `~/.gemini/antigravity-cli/settings.json` 中的 `statusLine`。CLI 可在保存时省略默认字段，诊断与卸载会识别等价形式。接管期间保留有效的正数 padding，使用自定义状态栏替换默认栏，旧的 `stack_with_default` 在解除时恢复。已启用的旧命令有 3.5 秒委托预算。若只想使用内置指标，解除接管后可在 [Usage Indicators](https://antigravity.google/docs/settings/) 中设置。
+
+[状态栏输入](https://antigravity.google/docs/cli/statusline/)中，Gemini 与第三方模型常用 `gemini-*` 和 `3p-*`。5h 与周窗口分别判断。模型专属窗口优先，同一周期若明确停用、缺值或归属冲突就隐藏。缺少某一周期时可以使用所属大组的共享窗口。比例换算成已用百分比，纯计数显示剩余次数，零次仍会显示。可用 [`agy usage`](https://antigravity.google/docs/cli/commands/usage/) 交叉检查。
+
+## Kiro CLI
+
+使用 `kiro-cli` 探测，避免把桌面 IDE 的 `kiro` 当成 CLI。在 `~/.kiro/settings/cli.json` 或有效的 `KIRO_HOME` 下设置 `chat.statusLine.tui`、`chat.statusLine.lite` 的 `usage`、`credits`、`sessionCredits`。保留日期、时间等非受管字段。套餐用量、剩余 Credits 的可见性取决于套餐，工作区 `.kiro/settings/cli.json` 可能覆盖全局设置。可在 [`/settings display`](https://kiro.dev/docs/cli/chat/settings/) 查看。
+
+## Kimi Code CLI
+
+只检测 `kimi`，不修改 `tui.toml`。目前[外部命令](https://moonshotai.github.io/kimi-code/en/configuration/config-files.html)只有 300 ms，取首行输出，收到的字段不能完整覆盖内置目标、任务和提示。使用 [`/usage`](https://moonshotai.github.io/kimi-code/en/reference/slash-commands.html) 查看可用额度，数据由登录方式与服务商决定。

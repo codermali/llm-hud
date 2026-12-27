@@ -28,6 +28,7 @@ bin/llm-hud                      源码树命令入口
 scripts/llm-hud-dispatcher       安装后固定的稳定分发器
 scripts/runtime_control.py       独立于当前运行时的启动控制
 scripts/bench_render.py          状态栏端到端基准
+scripts/check_clients.py         临时目录中的真实客户端检查
 scripts/verify_distribution.py   wheel/sdist 内容检查
 .github/workflows/               跨平台测试和 Release 工作流
 src/llm_hud/
@@ -36,15 +37,26 @@ src/llm_hud/
 ├── _vendor/tomli/               Python 3.9/3.10 使用的 TOML 解析器
 ├── _version.py                  唯一版本号来源
 ├── cli.py                       命令行入口
-├── codex_watch.py               Codex App Server 前台额度 HUD
+├── codex_app_server.py          Codex App Server 进程与 stdio 请求
+├── codex_watch.py               前台额度面板
+├── codex_mcp.py                 可选的 Codex MCP 状态栏服务
 ├── hud.py                       共享 HUD 数据模型和渲染器
-├── installer.py                 安装、修复、清理和启动器管理
+├── installer.py                 安装主流程、稳定控制层与失败恢复
+├── install_files.py             文件身份快照、原子替换和回滚
+├── launcher.py                  外部启动器与指针
+├── runtime_cleanup.py           运行时修复隔离和旧版本清理
 ├── runtime.py                   版本化运行时与激活记录
 ├── paths.py                     配置和状态路径
 ├── storage.py                   文件、锁、快照和 JSON 操作
 ├── toml_edit.py                 保守修改 Codex TOML 配置
 └── providers/
+    ├── __init__.py              能力声明与延迟加载
     ├── agy.py                   Antigravity CLI 集成
+    ├── agy_command.py           Antigravity 启动命令与平台差异
+    ├── payload.py               数值、路径、上下文与 JSON 解码
+    ├── *_payload.py             各客户端输入与快照转换
+    ├── observations.py          Claude 有界观测缓存
+    ├── delegation.py            委托旧命令、递归保护与超时清理
     ├── base.py                  provider 接口与共享事务协议
     ├── claude.py                Claude Code 集成
     ├── codex.py                 Codex CLI 原生状态栏集成
@@ -81,7 +93,19 @@ python3.9 -m build
 python3.9 scripts/verify_distribution.py dist
 ```
 
-`scripts/bench_render.py` 测量整个状态栏热路径。结果受固定解释器、硬件、文件系统和缓存影响，记录这些条件后再比较；不要从总耗时反推出解释器启动、导入、稳定控制校验或渲染中某一步的耗时。
+`python3 scripts/bench_render.py /path/to/llm-hud --provider all --runs 30` 分别检查 Claude 和 Antigravity 的真实启动器输出，报告预热后中位数和 P95。脚本使用独立状态目录，避免触发本机已有委托命令。可用 `--max-p95-ms` 指定同环境下的回归阈值。结果受固定解释器、硬件、文件系统和缓存影响，记录这些条件后再比较；不要从总耗时反推出解释器启动、导入、稳定控制校验或渲染中某一步的耗时。
+
+## 检查上游客户端
+
+```bash
+python3 -m unittest -v tests.test_compatibility tests.test_codex_mcp
+python3 scripts/check_clients.py
+python3 scripts/check_clients.py --require-all
+```
+
+脚本从 PATH 查找客户端，在临时 HOME 内创建配置，运行源码版的安装、诊断、重装与恢复。它检查 Codex 的严格配置和 App Server schema、Kiro 的设置读回、Claude 和 Antigravity 的样本渲染以及 Kimi 的文件保留。缺少单个客户端默认跳过，`--require-all` 要求五个全部存在。脚本不会发起模型对话，也不证明登录套餐或交互界面显示正常。
+
+版本更新时在独立的测试工作区检查 Claude 的 88 列边界、Antigravity 的模型切换、Kiro 两套界面和 Codex 的原生与 MCP 切换。记录客户端实际版本、操作系统和未测项。只将合成或已脱敏的样本加入测试，不提交原始会话或账号输出。
 
 ## 提交问题
 
