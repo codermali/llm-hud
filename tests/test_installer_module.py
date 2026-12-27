@@ -13,6 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 import llm_hud.installer as installer_module
+import llm_hud.launcher as launcher_module
+import llm_hud.runtime_cleanup as cleanup_module
 from llm_hud._version import __version__
 from llm_hud.installer import (
     STAGING_PREFIX,
@@ -73,7 +75,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             foreign = versions / "0.1.0-dddddddddddd"
             foreign.mkdir()
 
-            installer_module._prune_inactive_runtimes(root)
+            cleanup_module._prune_inactive_runtimes(root)
 
             remaining = {path.name for path in versions.iterdir()}
             self.assertEqual(remaining, {releases[2], foreign.name})
@@ -99,7 +101,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             original_rmtree = shutil.rmtree
 
             def fail_trash_removal(path, *args, **kwargs):
-                if str(path).endswith(installer_module.RUNTIME_TRASH_PAYLOAD_SUFFIX):
+                if str(path).endswith(cleanup_module.RUNTIME_TRASH_PAYLOAD_SUFFIX):
                     raise OSError("simulated Windows sharing violation")
                 return original_rmtree(path, *args, **kwargs)
 
@@ -107,14 +109,14 @@ class RuntimeInstallerTests(unittest.TestCase):
                 "llm_hud.installer.shutil.rmtree",
                 side_effect=fail_trash_removal,
             ):
-                installer_module._prune_inactive_runtimes(root)
+                cleanup_module._prune_inactive_runtimes(root)
 
                 versions = root / VERSIONS_DIR_NAME
                 self.assertFalse((versions / releases[0]).exists())
                 self.assertTrue(
                     any(
                         path.name.endswith(
-                            installer_module.RUNTIME_TRASH_PAYLOAD_SUFFIX
+                            cleanup_module.RUNTIME_TRASH_PAYLOAD_SUFFIX
                         )
                         for path in versions.iterdir()
                     )
@@ -128,7 +130,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             self.assertEqual(validate_runtime(root, releases[0]), metadata)
             self.assertTrue(
                 any(
-                    path.name.endswith(installer_module.RUNTIME_TRASH_PAYLOAD_SUFFIX)
+                    path.name.endswith(cleanup_module.RUNTIME_TRASH_PAYLOAD_SUFFIX)
                     for path in versions.iterdir()
                 )
             )
@@ -151,7 +153,7 @@ class RuntimeInstallerTests(unittest.TestCase):
 
             versions = root / VERSIONS_DIR_NAME
             target = versions / releases[0]
-            original_rename = installer_module.os.rename
+            original_rename = cleanup_module.os.rename
 
             def fail_target_rename(source, destination):
                 if Path(source) == target:
@@ -159,15 +161,15 @@ class RuntimeInstallerTests(unittest.TestCase):
                 return original_rename(source, destination)
 
             with mock.patch(
-                "llm_hud.installer.os.rename",
+                "llm_hud.runtime_cleanup.os.rename",
                 side_effect=fail_target_rename,
             ):
-                installer_module._prune_inactive_runtimes(root)
+                cleanup_module._prune_inactive_runtimes(root)
 
             self.assertEqual(validate_runtime(root, releases[0]).release_id, releases[0])
             self.assertFalse(
                 any(
-                    path.name.startswith(installer_module.RUNTIME_TRASH_PREFIX)
+                    path.name.startswith(cleanup_module.RUNTIME_TRASH_PREFIX)
                     for path in versions.iterdir()
                 )
             )
@@ -184,7 +186,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             (root / "activation").write_text(
                 "llm-hud-activation-v1 0.2.0-ffffffffffff -\n"
             )
-            original_validate = installer_module.validate_runtime
+            original_validate = cleanup_module.validate_runtime
 
             def replace_after_validation(runtime_root: Path, release_id: str):
                 result = original_validate(runtime_root, release_id)
@@ -194,16 +196,16 @@ class RuntimeInstallerTests(unittest.TestCase):
                 return result
 
             with mock.patch(
-                "llm_hud.installer.validate_runtime",
+                "llm_hud.runtime_cleanup.validate_runtime",
                 side_effect=replace_after_validation,
             ):
-                installer_module._prune_inactive_runtimes(root)
+                cleanup_module._prune_inactive_runtimes(root)
 
             self.assertEqual((target / "sentinel").read_text(), "replacement")
             self.assertTrue(original.is_dir())
             self.assertFalse(
                 any(
-                    path.name.startswith(installer_module.RUNTIME_TRASH_PREFIX)
+                    path.name.startswith(cleanup_module.RUNTIME_TRASH_PREFIX)
                     for path in versions.iterdir()
                 )
             )
@@ -471,14 +473,14 @@ class RuntimeInstallerTests(unittest.TestCase):
             launcher = base / "bin" / "llm-hud"
             root.mkdir()
             owned_root(root)
-            write_pointer = installer_module._write_launcher_state
+            write_pointer = launcher_module._write_launcher_state
 
             def write_pointer_then_fail(*args, **kwargs):
                 write_pointer(*args, **kwargs)
                 raise OSError("simulated pointer durability failure")
 
             with mock.patch(
-                "llm_hud.installer._write_launcher_state",
+                "llm_hud.launcher._write_launcher_state",
                 side_effect=write_pointer_then_fail,
             ):
                 with self.assertRaisesRegex(
@@ -511,14 +513,14 @@ class RuntimeInstallerTests(unittest.TestCase):
             launcher_mode_before = launcher.stat().st_mode & 0o777
             state_before = state_path.read_bytes()
             state_mode_before = state_path.stat().st_mode & 0o777
-            write_pointer = installer_module._write_launcher_state
+            write_pointer = launcher_module._write_launcher_state
 
             def write_pointer_then_fail(*args, **kwargs):
                 write_pointer(*args, **kwargs)
                 raise OSError("simulated durability failure")
 
             with mock.patch(
-                "llm_hud.installer._write_launcher_state",
+                "llm_hud.launcher._write_launcher_state",
                 side_effect=write_pointer_then_fail,
             ):
                 with self.assertRaisesRegex(
@@ -561,7 +563,7 @@ class RuntimeInstallerTests(unittest.TestCase):
                 raise OSError("simulated pointer failure")
 
             with mock.patch(
-                "llm_hud.installer._write_launcher_state",
+                "llm_hud.launcher._write_launcher_state",
                 side_effect=replace_launcher_then_fail,
             ):
                 with self.assertRaisesRegex(RuntimeLayoutError, "rollback incomplete"):
@@ -592,7 +594,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             state_path.write_text('{"schema": 1, "launcher_path": "/old"}\n')
             foreign = b'{"schema": 1, "launcher_path": "/foreign"}\n'
 
-            write_pointer = installer_module._write_launcher_state
+            write_pointer = launcher_module._write_launcher_state
 
             def replace_pointer_then_fail(*args, **kwargs):
                 write_pointer(*args, **kwargs)
@@ -602,7 +604,7 @@ class RuntimeInstallerTests(unittest.TestCase):
                 raise OSError("simulated pointer failure")
 
             with mock.patch(
-                "llm_hud.installer._write_launcher_state",
+                "llm_hud.launcher._write_launcher_state",
                 side_effect=replace_pointer_then_fail,
             ):
                 with self.assertRaisesRegex(RuntimeLayoutError, "rollback incomplete"):
@@ -771,7 +773,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             absent = installer_module._FileSnapshot(
                 content=None, identity=None, mode=None
             )
-            real_snapshot = installer_module._snapshot_regular_file
+            real_snapshot = launcher_module._snapshot_regular_file
             first_call = [True]
 
             def snapshot_then_appear(path, description, **kwargs):
@@ -784,7 +786,7 @@ class RuntimeInstallerTests(unittest.TestCase):
                 return real_snapshot(path, description, **kwargs)
 
             with mock.patch.object(
-                installer_module,
+                launcher_module,
                 "_snapshot_regular_file",
                 side_effect=snapshot_then_appear,
             ):
@@ -1341,7 +1343,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             installed = runtime_path(root, first.release_id)
             corrupt = b"corrupt active runtime\n"
             (installed / "README.md").write_bytes(corrupt)
-            original_rename = installer_module.os.rename
+            original_rename = cleanup_module.os.rename
 
             def fail_repair_install(source, destination):
                 if Path(source).name.startswith(STAGING_PREFIX) and Path(
@@ -1351,7 +1353,7 @@ class RuntimeInstallerTests(unittest.TestCase):
                 return original_rename(source, destination)
 
             with mock.patch(
-                "llm_hud.installer.os.rename",
+                "llm_hud.runtime_cleanup.os.rename",
                 side_effect=fail_repair_install,
             ):
                 with self.assertRaisesRegex(
@@ -1374,7 +1376,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             installed = runtime_path(root, first.release_id)
             corrupt = b"corrupt active runtime\n"
             (installed / "README.md").write_bytes(corrupt)
-            original_rename = installer_module.os.rename
+            original_rename = cleanup_module.os.rename
 
             def fail_quarantine(source, destination):
                 if Path(source).resolve(strict=False) == installed.resolve(strict=False):
@@ -1382,7 +1384,7 @@ class RuntimeInstallerTests(unittest.TestCase):
                 return original_rename(source, destination)
 
             with mock.patch(
-                "llm_hud.installer.os.rename",
+                "llm_hud.runtime_cleanup.os.rename",
                 side_effect=fail_quarantine,
             ):
                 with self.assertRaisesRegex(
@@ -1407,7 +1409,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             (installed / "README.md").write_bytes(corrupt)
 
             with mock.patch(
-                "llm_hud.installer.validate_runtime",
+                "llm_hud.runtime_cleanup.validate_runtime",
                 side_effect=RuntimeLayoutError("simulated repaired validation failure"),
             ):
                 with self.assertRaisesRegex(
@@ -1430,8 +1432,8 @@ class RuntimeInstallerTests(unittest.TestCase):
             installed = runtime_path(root, first.release_id)
             corrupt = b"corrupt active runtime\n"
             (installed / "README.md").write_bytes(corrupt)
-            original_rename = installer_module.os.rename
-            original_sync = installer_module._fsync_directory_required
+            original_rename = cleanup_module.os.rename
+            original_sync = cleanup_module._fsync_directory_required
             rollback_started = False
             sync_failed = False
 
@@ -1455,13 +1457,13 @@ class RuntimeInstallerTests(unittest.TestCase):
                 return original_sync(path)
 
             with mock.patch(
-                "llm_hud.installer.validate_runtime",
+                "llm_hud.runtime_cleanup.validate_runtime",
                 side_effect=RuntimeLayoutError("simulated repaired validation failure"),
             ), mock.patch(
-                "llm_hud.installer.os.rename",
+                "llm_hud.runtime_cleanup.os.rename",
                 side_effect=track_rollback_rename,
             ), mock.patch(
-                "llm_hud.installer._fsync_directory_required",
+                "llm_hud.runtime_cleanup._fsync_directory_required",
                 side_effect=fail_first_rollback_sync,
             ):
                 with self.assertRaisesRegex(
@@ -1476,7 +1478,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             self.assertEqual((installed / "README.md").read_bytes(), corrupt)
             self.assertFalse(
                 any(
-                    path.name.startswith(installer_module.RUNTIME_TRASH_PREFIX)
+                    path.name.startswith(cleanup_module.RUNTIME_TRASH_PREFIX)
                     for path in (root / VERSIONS_DIR_NAME).iterdir()
                 )
             )
@@ -1491,7 +1493,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             installed = runtime_path(root, first.release_id)
             corrupt = b"corrupt active runtime\n"
             (installed / "README.md").write_bytes(corrupt)
-            original_rename = installer_module.os.rename
+            original_rename = cleanup_module.os.rename
 
             def interrupt_after_quarantine(source, destination):
                 if Path(source).name.startswith(STAGING_PREFIX) and Path(
@@ -1501,7 +1503,7 @@ class RuntimeInstallerTests(unittest.TestCase):
                 return original_rename(source, destination)
 
             with mock.patch(
-                "llm_hud.installer.os.rename",
+                "llm_hud.runtime_cleanup.os.rename",
                 side_effect=interrupt_after_quarantine,
             ):
                 with self.assertRaisesRegex(
@@ -1515,9 +1517,9 @@ class RuntimeInstallerTests(unittest.TestCase):
             self.assertEqual((root / "activation").read_bytes(), activation_before)
             self.assertTrue(
                 any(
-                    path.name.endswith(installer_module.RUNTIME_TRASH_RECORD_SUFFIX)
+                    path.name.endswith(cleanup_module.RUNTIME_TRASH_RECORD_SUFFIX)
                     and path.read_text().startswith(
-                        installer_module.RUNTIME_REPAIR_BACKUP_RECORD_VALUE
+                        cleanup_module.RUNTIME_REPAIR_BACKUP_RECORD_VALUE
                     )
                     for path in versions.iterdir()
                 )
@@ -1538,7 +1540,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             self.assertEqual((root / "activation").read_bytes(), activation_before)
             self.assertFalse(
                 any(
-                    path.name.startswith(installer_module.RUNTIME_TRASH_PREFIX)
+                    path.name.startswith(cleanup_module.RUNTIME_TRASH_PREFIX)
                     for path in versions.iterdir()
                 )
             )
@@ -1558,7 +1560,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             (installed / "README.md").write_text("corrupt active runtime\n")
 
             with mock.patch(
-                "llm_hud.installer._discard_runtime_trash",
+                "llm_hud.runtime_cleanup._discard_runtime_trash",
                 side_effect=KeyboardInterrupt("simulated process interruption"),
             ):
                 with self.assertRaisesRegex(
@@ -1571,7 +1573,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             self.assertEqual(validate_runtime(root, first.release_id), first)
             self.assertTrue(
                 any(
-                    path.name.startswith(installer_module.RUNTIME_TRASH_PREFIX)
+                    path.name.startswith(cleanup_module.RUNTIME_TRASH_PREFIX)
                     for path in versions.iterdir()
                 )
             )
@@ -1589,7 +1591,7 @@ class RuntimeInstallerTests(unittest.TestCase):
             self.assertEqual(validate_runtime(root, first.release_id), first)
             self.assertFalse(
                 any(
-                    path.name.startswith(installer_module.RUNTIME_TRASH_PREFIX)
+                    path.name.startswith(cleanup_module.RUNTIME_TRASH_PREFIX)
                     for path in versions.iterdir()
                 )
             )
