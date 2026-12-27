@@ -202,6 +202,13 @@ class CodexProvider(TransactionalProvider):
     capabilities = CAPABILITIES[id]
     command = capabilities.command
 
+    def has_recovery_records(self) -> bool:
+        return super().has_recovery_records() or any(
+            p.exists() for p in (
+                provider_state_path("codex-footer"), provider_journal_path("codex-footer")
+            )
+        )
+
     def _install_locked(self, command_path: str) -> Result:
         del command_path
         path = codex_config_path()
@@ -212,6 +219,9 @@ class CodexProvider(TransactionalProvider):
             text, parsed, config_snapshot = _load_config_snapshot(
                 target=config_target
             )
+            from llm_hud.providers.codex_footer import check_record
+
+            check_record(path, parsed)
             current_present, current = _status_line(parsed)
         except (OSError, tomllib.TOMLDecodeError, ValueError) as error:
             return Result(self.id, "error", f"cannot read {path}: {error}")
@@ -296,6 +306,9 @@ class CodexProvider(TransactionalProvider):
             text, parsed, config_snapshot = _load_config_snapshot(
                 target=config_target
             )
+            from llm_hud.providers.codex_footer import check_record
+
+            check_record(path, parsed)
             present, current = _status_line(parsed)
         except (OSError, tomllib.TOMLDecodeError, ValueError) as error:
             return Result(self.id, "error", f"cannot read {path}: {error}")
@@ -379,6 +392,8 @@ class CodexProvider(TransactionalProvider):
         return Result(self.id, "uninstalled", f"restored {path}")
 
     def configured(self) -> tuple[bool, str]:
+        from llm_hud.providers.codex_footer import check_record
+
         try:
             path = codex_config_path()
             problem = self._interrupted_journal_problem()
@@ -388,6 +403,7 @@ class CodexProvider(TransactionalProvider):
             return False, problem
         try:
             _, parsed = _load_config()
+            check_record(path, parsed)
             _, items = _status_line(parsed)
         except (OSError, RuntimeError, tomllib.TOMLDecodeError, ValueError) as error:
             return False, str(error)

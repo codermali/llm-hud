@@ -347,6 +347,16 @@ def command_mcp(_: argparse.Namespace) -> int:
     return serve(sys.stdin.buffer, sys.stdout.buffer)
 
 
+def command_codex_footer(args: argparse.Namespace) -> int:
+    from llm_hud.providers.codex_footer import codex_footer
+
+    result = codex_footer(args.action, _command_path() if args.action == "enable" else "")
+    if args.action == "status" and not result.failed:
+        print(result.message)
+        return 0
+    return 0 if _print_result(result) else 1
+
+
 def _positive_seconds(value: str) -> float:
     try:
         seconds = float(value)
@@ -394,6 +404,11 @@ def build_parser() -> argparse.ArgumentParser:
     mcp = subparsers.add_parser("mcp", help="serve an opt-in status line over MCP stdio")
     mcp.add_argument("provider", choices=MCP_PROVIDER_IDS)
     mcp.set_defaults(handler=command_mcp)
+
+    footer = subparsers.add_parser("codex-footer", help="switch the user-level Codex footer")
+    footer.add_argument("action", choices=("status", "enable", "native", "restore"),
+                        help="inspect, select LLM HUD, select native items or undo the managed change")
+    footer.set_defaults(handler=command_codex_footer)
 
     watch_parser = subparsers.add_parser(
         "watch", help="show a live foreground provider HUD"

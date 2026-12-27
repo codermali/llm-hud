@@ -85,6 +85,7 @@ jobs:
           tests.test_cli.WatchCommandTests
           tests.test_codex
           tests.test_codex_mcp
+          tests.test_codex_footer
           tests.test_codex_watch
           tests.test_compatibility
           tests.test_diagnostics

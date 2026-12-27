@@ -224,9 +224,19 @@ def _encode_string(value: str) -> str:
     return "".join(encoded)
 
 
-def _format_array(key: str, values: list[str], indent: str = "", newline: str = "\n") -> str:
-    encoded = ", ".join(_encode_string(value) for value in values)
-    return f"{indent}{key} = [{encoded}]{newline}"
+def _encode_value(value: object) -> str:
+    """Encode only the data types used by Codex status line settings."""
+    if isinstance(value, str):
+        return _encode_string(value)
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return "[" + ", ".join(_encode_string(item) for item in value) + "]"
+    if isinstance(value, dict):
+        fields = [
+            f"{_encode_string(key)} = {_encode_value(item)}"
+            for key, item in value.items()
+        ]
+        return "{ " + ", ".join(fields) + " }"
+    raise ValueError("unsupported TOML field type")
 
 
 def _semantic_equal(left: object, right: object) -> bool:
@@ -248,7 +258,7 @@ def _semantic_equal(left: object, right: object) -> bool:
 
 def _verify(
     original: str, result: str, table: str, key: str,
-    values: list[str] | None, *, dotted: bool = False,
+    values: object, *, dotted: bool = False,
 ) -> None:
     """Fail unless `result` differs from `original` only in table.key."""
     expected = tomllib.loads(original)
@@ -273,6 +283,14 @@ def _verify(
 
 
 def set_array(text: str, table: str, key: str, values: list[str]) -> str:
+    return set_field(text, table, key, values, prefer_dotted=False)
+
+
+def set_field(
+    text: str, table: str, key: str, values: object, *, prefer_dotted: bool = True,
+) -> str:
+    """Set an assignment with a verified semantic diff. Keep new fields removable."""
+    encoded = _encode_value(values)
     lines = text.splitlines(keepends=True)
     starts = _statement_starts(lines)
     newline = _newline(lines)
@@ -282,7 +300,7 @@ def set_array(text: str, table: str, key: str, values: list[str]) -> str:
     if assignment:
         name = f"{table}.{key}" if assignment.dotted else key
         lines[assignment.start : assignment.end] = [
-            _format_array(name, values, assignment.indent, newline)
+            f"{assignment.indent}{name} = {encoded}{newline}"
         ]
     else:
         bounds = _table_bounds(lines, starts, table)
@@ -295,21 +313,25 @@ def set_array(text: str, table: str, key: str, values: list[str]) -> str:
                 end -= 1
             if end and not lines[end - 1].endswith(("\n", "\r")):
                 lines[end - 1] += newline
-            lines.insert(end, _format_array(key, values, newline=newline))
+            lines.insert(end, f"{key} = {encoded}{newline}")
         elif dotted_end is not None:
             # The table exists only as root-level dotted assignments; adding a
             # [table] header would redefine it, so extend the dotted block.
             if dotted_end and not lines[dotted_end - 1].endswith(("\n", "\r")):
                 lines[dotted_end - 1] += newline
             lines.insert(
-                dotted_end, _format_array(f"{table}.{key}", values, newline=newline)
+                dotted_end, f"{table}.{key} = {encoded}{newline}"
             )
+        elif prefer_dotted:
+            # No explicit table. Adding a root dotted key leaves no synthetic
+            # empty header after the user restores the previous setting.
+            lines.insert(0, f"{table}.{key} = {encoded}{newline}")
         else:
             if lines and not lines[-1].endswith(("\n", "\r")):
                 lines[-1] += newline
             if lines and lines[-1].strip():
                 lines.append(newline)
-            lines.extend([f"[{table}]{newline}", _format_array(key, values, newline=newline)])
+            lines.extend([f"[{table}]{newline}", f"{key} = {encoded}{newline}"])
     result = "".join(lines)
     _verify(text, result, table, key, values)
     return result
