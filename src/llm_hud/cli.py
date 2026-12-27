@@ -1,17 +1,14 @@
 from __future__ import annotations
 
-import argparse
 import io
 import json
 import math
 import os
 import re
-import shutil
 import stat
-import subprocess
 import sys
 from pathlib import Path
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
 from llm_hud import __version__
 from llm_hud.providers import (
@@ -22,6 +19,9 @@ from llm_hud.providers import (
     provider_by_id,
     providers,
 )
+
+if TYPE_CHECKING:
+    import argparse
 
 
 # Keep in sync with llm_hud.runtime.LAUNCHER_STATE_NAME and
@@ -102,6 +102,8 @@ def _managed_launcher_path() -> str | None:
 
 def _matching_path_launcher(expected_script: Path) -> str | None:
     """Return ``which('llm-hud')`` only if it is a managed wrapper for ``expected_script``."""
+    import shutil
+
     installed = shutil.which("llm-hud")
     if not installed:
         return None
@@ -137,6 +139,8 @@ def _command_path() -> str:
     if checkout_launcher.is_file() and (module_root / "src" / "llm_hud").is_dir():
         matching = _matching_path_launcher(checkout_launcher)
         return matching if matching is not None else str(checkout_launcher)
+
+    import shutil
 
     sibling = shutil.which("llm-hud", path=str(Path(sys.executable).parent))
     if sibling:
@@ -192,6 +196,8 @@ def command_uninstall(args: argparse.Namespace) -> int:
 
 def _probe_version(command: str) -> tuple[str, bool, str | None]:
     """Return the version, whether the CLI answered, and a failure detail."""
+    import subprocess
+
     try:
         completed = subprocess.run(
             [command, "--version"],
@@ -297,9 +303,13 @@ def _write_utf8_line(text: str, stream: TextIO | None = None) -> None:
 
 
 def command_render(args: argparse.Namespace) -> int:
-    provider = provider_by_id(args.provider)
+    return _render(args.provider, args.no_color)
+
+
+def _render(provider_id: str, no_color: bool) -> int:
+    provider = provider_by_id(provider_id)
     raw = sys.stdin.buffer.read()
-    output = provider.render(raw, no_color=args.no_color)
+    output = provider.render(raw, no_color=no_color)
     _write_utf8_line(output)
     return 0
 
@@ -358,6 +368,8 @@ def command_codex_footer(args: argparse.Namespace) -> int:
 
 
 def _positive_seconds(value: str) -> float:
+    import argparse
+
     try:
         seconds = float(value)
     except ValueError as error:
@@ -368,6 +380,8 @@ def _positive_seconds(value: str) -> float:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    import argparse
+
     parser = argparse.ArgumentParser(
         prog="llm-hud",
         description="Configure a compact HUD in supported coding-agent CLIs.",
@@ -433,5 +447,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    # Clients run these exact commands for each tick. All other argument
+    # shapes, including help, errors and reordered flags, go through argparse.
+    argv = sys.argv[1:]
+    if (len(argv) in (2, 3) and argv[0] == "render" and argv[1] in RENDER_PROVIDER_IDS
+            and (len(argv) == 2 or argv[2] == "--no-color")):
+        return _render(argv[1], no_color=len(argv) == 3)
     args = build_parser().parse_args()
     return int(args.handler(args))

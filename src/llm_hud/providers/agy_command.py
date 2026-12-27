@@ -5,8 +5,6 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -136,6 +134,8 @@ def _resolve_windows_executable(executable: str) -> str | None:
     """
     normalized = os.path.expanduser(_normalize_windows_path(executable))
     if "/" not in normalized and "\\" not in normalized:
+        import shutil
+
         return shutil.which(normalized)
     if os.path.isfile(normalized):
         return normalized
@@ -153,6 +153,8 @@ def _executable_problem(executable: str, label: str) -> str | None:
     executable = _normalize_windows_path(executable)
     has_sep = "/" in executable or "\\" in executable
     if not has_sep:
+        import shutil
+
         resolved = shutil.which(executable)
         return None if resolved is not None else f"{label} is not on PATH: {executable}"
     if _is_windows():
@@ -244,6 +246,8 @@ def _status_line_command(command_path: str) -> str:
     # also prevents `cmd /c` from stripping outer quotes when multiple paths
     # contain spaces.
     if _is_windows():
+        import subprocess
+
         normalized = _normalize_windows_path(command_path)
         targets = _windows_script_targets(normalized)
         if targets is not None:

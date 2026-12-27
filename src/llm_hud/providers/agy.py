@@ -29,7 +29,6 @@ from llm_hud.providers.base import (
     run_install_transaction,
     run_uninstall_transaction,
 )
-from llm_hud.providers.delegation import delegate
 from llm_hud.providers.payload import decode_payload
 from llm_hud.storage import (
     ContentChangedError,
@@ -229,6 +228,8 @@ def _delegate_output(
         )
     ):
         return ""
+    from llm_hud.providers.delegation import delegate
+
     return delegate(raw, command, timeout, git_bash=False)
 
 

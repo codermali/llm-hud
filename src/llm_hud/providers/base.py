@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -365,6 +364,8 @@ class Provider:
         override = os.environ.get(f"LLM_HUD_{self.id.upper()}_BIN")
         if override is not None:
             return override or None
+        import shutil
+
         return shutil.which(self.command)
 
     def available(self) -> bool:

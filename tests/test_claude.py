@@ -267,7 +267,7 @@ class ClaudeProviderTests(unittest.TestCase):
         bash = r"C:\Program Files\Git\bin\bash.exe"
         with (
             mock.patch.object(claude_module.os, "name", "nt"),
-            mock.patch.object(claude_module.shutil, "which", return_value=bash),
+            mock.patch.object(shutil, "which", return_value=bash),
             mock.patch.object(
                 subprocess, "Popen", return_value=process
             ) as popen,
@@ -294,7 +294,7 @@ class ClaudeProviderTests(unittest.TestCase):
         }
         with (
             mock.patch.object(claude_module.os, "name", "nt"),
-            mock.patch.object(claude_module.shutil, "which", return_value=None),
+            mock.patch.object(shutil, "which", return_value=None),
             mock.patch.object(subprocess, "Popen") as popen,
         ):
             output = claude_module._delegate_output(b"{}", state)

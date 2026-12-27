@@ -10,12 +10,52 @@ from llm_hud.hud import (
     STALE_AFTER_SECONDS,
     HudSnapshot,
     UsageWindow,
+    _display_width,
     render_hud,
 )
 from tests.support import Environment
 
 
 class HudTests(unittest.TestCase):
+    def test_context_and_quota_stay_on_one_row_when_compact_bars_fit(self):
+        windows = (
+            UsageWindow("ctx", remaining=82),
+            UsageWindow("5h", 24),
+            UsageWindow("7d", 41),
+        )
+        for cols in (56, 60, 68, 76, 80, 84):
+            with self.subTest(columns=cols):
+                snapshot = HudSnapshot(provider="Claude", columns=cols, windows=windows)
+                plain = render_hud(snapshot, color=False)
+                self.assertEqual(plain, ANSI_RE.sub("", render_hud(snapshot)))
+                header, row = plain.splitlines()
+                self.assertEqual(header, "Claude")
+                self.assertLessEqual(_display_width(row), cols)
+                for value in ("82% left", "24% used", "41% used"):
+                    self.assertIn(value, row)
+                bars = [len(word) for word in row.split() if set(word) <= {"░", "█"}]
+                self.assertEqual(len(bars), 3)
+                self.assertEqual(len(set(bars)), 1)
+                self.assertGreaterEqual(bars[0], 5)
+
+    def test_compact_mixed_amounts_never_overflow_or_split_a_number(self):
+        windows = (
+            UsageWindow("ctx", remaining=100),
+            UsageWindow("5h", remaining_amount=47),
+            UsageWindow("7d", 67, age_seconds=300),
+            UsageWindow("spend", 143),
+        )
+        for cols in range(1, 130):
+            snapshot = HudSnapshot(provider="Antigravity", model="中文模型名称",
+                                   cwd="/目录/" * 8, columns=cols, windows=windows)
+            output = render_hud(snapshot)
+            self.assertTrue(all(_display_width(row) <= cols for row in output.splitlines()), cols)
+            if cols >= 20:
+                plain = ANSI_RE.sub("", output)
+                self.assertIn("143% used", plain)
+                self.assertIn("47 left", plain)
+                self.assertIn("100% left", plain)
+
     def test_renders_graphical_usage_windows(self):
         snapshot = HudSnapshot(
             provider="Claude",

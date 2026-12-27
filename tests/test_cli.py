@@ -154,6 +154,27 @@ class ProviderRegistryTests(unittest.TestCase):
 
 
 class RenderCommandTests(unittest.TestCase):
+    def test_fast_path_only_for_exact_render_invocations(self):
+        from llm_hud import cli
+
+        for provider in RENDER_PROVIDER_IDS:
+            for flags in ([], ["--no-color"]):
+                with (
+                    mock.patch.object(sys, "argv", ["llm-hud", "render", provider, *flags]),
+                    mock.patch.object(cli, "build_parser", side_effect=AssertionError),
+                    mock.patch.object(cli, "_render", return_value=0) as render,
+                ):
+                    self.assertEqual(cli.main(), 0)
+                    render.assert_called_once_with(provider, no_color=bool(flags))
+        for tail in (["codex"], ["agy", "--invalid"], ["claude", "extra"], []):
+            with (
+                mock.patch.object(sys, "argv", ["llm-hud", "render", *tail]),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as failure,
+            ):
+                cli.main()
+            self.assertEqual(failure.exception.code, 2)
+
     def test_render_only_exposes_registered_renderer_providers(self):
         parser = build_parser()
         for provider_id in RENDER_PROVIDER_IDS:

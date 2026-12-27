@@ -193,7 +193,9 @@ def _read_content_file(path: Path) -> tuple[bytes, bool]:
 
 def _source_digest(root: Path) -> str:
     digest = hashlib.sha256()
-    files: list[Path] = []
+    # Reuse each canonical relative name for sorting and serialization.
+    # Contents and identities are still checked on every invocation.
+    files: list[tuple[str, Path]] = []
     for name in RUNTIME_CONTENT:
         candidate = root / name
         try:
@@ -219,7 +221,7 @@ def _source_digest(root: Path) -> str:
                             raise ControlError(
                                 f"runtime source contains bytecode outside __pycache__: {path}"
                             )
-                        files.append(path)
+                        files.append((relative.as_posix(), path))
                     elif not stat.S_ISDIR(metadata.st_mode):
                         raise ControlError(f"runtime source path is not regular: {path}")
             except OSError as error:
@@ -227,18 +229,17 @@ def _source_digest(root: Path) -> str:
                     f"cannot inspect runtime source {candidate}: {error}"
                 ) from error
         elif stat.S_ISREG(candidate_metadata.st_mode):
-            files.append(candidate)
+            files.append((candidate.relative_to(root).as_posix(), candidate))
         else:
             raise ControlError(f"runtime source path is not regular: {candidate}")
-    for path in sorted(files, key=lambda item: item.relative_to(root).as_posix()):
-        relative = path.relative_to(root)
-        name = relative.as_posix().encode("utf-8")
+    for relative_name, path in sorted(files):
+        name = relative_name.encode("utf-8")
         content, executable = _read_content_file(path)
         if os.name == "nt":
             # Windows has no portable POSIX execute bit. Keep the frozen
             # runtime digest ABI by treating its one canonical launcher as
             # executable, matching release archives created on POSIX.
-            executable = relative.as_posix() == "bin/llm-hud"
+            executable = relative_name == "bin/llm-hud"
         digest.update(len(name).to_bytes(4, "big"))
         digest.update(name)
         digest.update(b"\x01" if executable else b"\x00")

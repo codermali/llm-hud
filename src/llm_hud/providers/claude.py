@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import shlex
-import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -30,7 +29,6 @@ from llm_hud.providers.claude_payload import (
     snapshot_from_payload,
     render_footer as render_footer,
 )
-from llm_hud.providers.delegation import delegate
 from llm_hud.providers.observations import (
     MAX_OBSERVATION_BYTES as MAX_OBSERVATION_BYTES,
     OBSERVATION_SCHEMA as OBSERVATION_SCHEMA,
@@ -172,6 +170,8 @@ def _is_any_llm_hud_render_command(
 
 def _executable_problem(executable: str, label: str = "launcher") -> str | None:
     if os.sep not in executable and (os.altsep is None or os.altsep not in executable):
+        import shutil
+
         resolved = shutil.which(executable)
         return None if resolved is not None else f"{label} is not on PATH: {executable}"
     path = Path(executable).expanduser()
@@ -298,6 +298,8 @@ def _delegate_output(raw: bytes, state: dict[str, Any], timeout: float = 5.0) ->
         )
     ):
         return ""
+    from llm_hud.providers.delegation import delegate
+
     return delegate(raw, command, timeout, git_bash=True)
 
 

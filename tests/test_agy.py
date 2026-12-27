@@ -534,7 +534,7 @@ class AgyProviderTests(unittest.TestCase):
                 ),
                 mock.patch.object(agy_command, "_is_windows", return_value=True),
                 mock.patch(
-                    "llm_hud.providers.agy_command.shutil.which", side_effect=pre_312_which
+                    "shutil.which", side_effect=pre_312_which
                 ),
             ):
                 self.assertEqual(

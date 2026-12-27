@@ -60,7 +60,11 @@ def _char_width(char: str) -> int:
 
 
 def _display_width(value: str) -> int:
-    return sum(_char_width(char) for char in ANSI_RE.sub("", value))
+    if "\x1b" in value:
+        value = ANSI_RE.sub("", value)
+    if value.isascii():
+        return len(value)
+    return sum(1 if char.isascii() else _char_width(char) for char in value)
 
 
 def _truncate_left(value: str, width: int) -> str:
@@ -185,7 +189,9 @@ def _window_segment(
     label_width: int = 2,
     compact: bool = False,
     bar_width: int = BAR_WIDTH,
+    dense: bool = False,
 ) -> str:
+    gap = " " if dense else "  "
     used = window.used
     if used is not None and math.isnan(used):
         used = None
@@ -198,9 +204,9 @@ def _window_segment(
     expired = window.resets_at is not None and now > window.resets_at
     if window.remaining_amount is not None:
         amount = "--" if expired else f"{window.remaining_amount} left"
-        reset = "pending" if expired else _reset_text(window)
-        suffix = "  " + _style(f"↻ {reset}", "2", color) if show_reset and reset else ""
-        return f"{window.label}  {amount}{suffix}"
+        reset = "pending" if expired else _reset_text(window) if show_reset else None
+        suffix = gap + _style(f"↻ {reset}", "2", color) if show_reset and reset else ""
+        return f"{window.label}{gap}{amount}{suffix}"
     if expired:
         used = None
         remaining = None
@@ -224,24 +230,25 @@ def _window_segment(
         summary = "--" if shown is None else f"{_percent(shown)} {direction}"
         return _style(f"{window.label} {summary}", tone, color)
     bar = _style("█" * filled, tone, color) + _style("░" * (bar_width - filled), "2", color)
-    percent = _style(f"{_percent(shown):>4}", tone, color)
+    value = _percent(shown)
+    percent = _style(value if dense else value.rjust(4), tone, color)
     # A stale window trades "used" for the age marker, so it occupies the same
     # width as the current one it replaces and going stale never reflows the
     # row.  Suppressing the marker then genuinely buys columns back.
     if shown is not None and not stale:
         qualifier = "left" if remaining is not None else "used"
         percent = f"{percent} {_style(qualifier, '2', color)}"
-    parts = [f"{window.label:<{label_width}}", bar, percent]
+    parts = [window.label if dense else window.label.ljust(label_width), bar, percent]
     if expired:
         if show_reset:
             parts.append(_style("↻ pending", "2", color))
-        return "  ".join(parts)
+        return gap.join(parts)
     reset = _reset_text(window) if show_reset else None
     if reset:
         parts.append(_style(f"↻ {reset}", "2", color))
     if stale and show_age:
         parts.append(_style(_age_text(window.age_seconds), "2", color))
-    return "  ".join(parts)
+    return gap.join(parts)
 
 
 def window_text(window: UsageWindow) -> tuple[str, str, str | None]:
@@ -254,8 +261,8 @@ def window_text(window: UsageWindow) -> tuple[str, str, str | None]:
         risk = None
         reset = "pending"
     color = {"31": "red", "33": "yellow", "32": "green"}.get(_used_color(risk), "status-metadata")
-    segment = _window_segment(window, False, now, show_reset=False, bar_width=5)
-    return " ".join(segment.split()), color, reset
+    segment = _window_segment(window, False, now, show_reset=False, bar_width=5, dense=True)
+    return segment, color, reset
 
 
 def render_hud(snapshot: HudSnapshot, color: bool = True) -> str:
@@ -291,11 +298,12 @@ def render_hud(snapshot: HudSnapshot, color: bool = True) -> str:
     now = _now()
     width = max([2, *(_display_width(w.label) for w in snapshot.windows)])
 
-    def segments(**options: bool) -> list[str]:
-        return [
-            _window_segment(window, color, now, label_width=width, **options)
+    def row(*, dense: bool = False, bar_width: int = BAR_WIDTH, **options: bool) -> str:
+        return ("  " if dense else "    ").join(
+            _window_segment(window, color, now, label_width=width,
+                            dense=dense, bar_width=bar_width, **options)
             for window in snapshot.windows
-        ]
+        )
 
     # Shed the least load-bearing field first, and only give every window its
     # own line once nothing else can go.  The reset time is supplementary,
@@ -306,10 +314,22 @@ def render_hud(snapshot: HudSnapshot, color: bool = True) -> str:
         {"show_reset": False},
         {"show_reset": False, "show_age": False},
     )
+    bars = sum(w.remaining_amount is None for w in snapshot.windows)
     for options in ladder:
-        row = "    ".join(segments(**options))
-        if _display_width(row) <= columns:
-            return f"{header}\n{row}"
+        line = row(**options)
+        if _display_width(line) <= columns:
+            return f"{header}\n{line}"
+        # Context plus quota windows often miss fitting by a few columns.
+        # Tighten spacing first, then resize every bar by the same amount.
+        if len(snapshot.windows) >= 3:
+            tight = row(dense=True, **options)
+            excess = _display_width(tight) - columns
+            if excess <= 0:
+                return f"{header}\n{tight}"
+            if bars and options.get("show_reset") is False:
+                cells = BAR_WIDTH - math.ceil(excess / bars)
+                if cells >= 5:
+                    return f"{header}\n{row(dense=True, bar_width=cells, **options)}"
 
     # One window per line buys back every field, but a single segment can
     # still outgrow a very narrow terminal, and a line Claude Code wraps
@@ -321,7 +341,9 @@ def render_hud(snapshot: HudSnapshot, color: bool = True) -> str:
             if _display_width(segment) <= columns:
                 break
         else:
-            segment = _window_segment(window, color, now, show_reset=False, compact=True)
+            segment = _window_segment(window, color, now, show_reset=False, dense=True, bar_width=5)
+            if _display_width(segment) > columns:
+                segment = _window_segment(window, color, now, show_reset=False, compact=True)
             if _display_width(segment) > columns:
                 # Avoid showing a truncated number as a different quantity.
                 segment = _truncate_left(window.label + " --", columns)
