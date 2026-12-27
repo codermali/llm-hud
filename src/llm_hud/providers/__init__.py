@@ -19,6 +19,7 @@ CAPABILITIES = {
         ("model", "cwd", "five-hour-quota", "weekly-quota", "context"),
         on_demand_metrics=("quota-details",),
         watch=True,
+        mcp=True,
         minimum_version=(0, 99, 0),
     ),
     "agy": ProviderCapabilities(

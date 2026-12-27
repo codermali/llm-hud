@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -13,10 +14,12 @@ from llm_hud.providers import CAPABILITIES
 from llm_hud.providers.base import (
     Result,
     TransactionalProvider,
+    is_recognized_launcher_name,
     recover_interrupted_transaction,
     run_install_transaction,
     run_uninstall_transaction,
 )
+from llm_hud.providers.codex_payload import STATUSLINE_TOOL
 from llm_hud.storage import (
     ContentChangedError,
     StateFileError,
@@ -30,7 +33,6 @@ from llm_hud.storage import (
     validate_text_snapshot,
 )
 from llm_hud.toml_edit import remove_key, set_array
-
 
 HUD_ITEMS = [
     "model-with-reasoning",
@@ -83,6 +85,44 @@ def _status_line(parsed: dict[str, Any]) -> tuple[bool, list[str]]:
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
         raise ValueError("tui.status_line must be an array of strings")
     return True, list(value)
+
+
+def _mcp_launcher_available(server: object) -> bool:
+    if not isinstance(server, dict) or server.get("enabled", True) is not True:
+        return False
+    command, args = server.get("command"), server.get("args")
+    if not isinstance(command, str) or not isinstance(args, list):
+        return False
+    if not all(isinstance(value, str) and "\0" not in value for value in [command, *args]):
+        return False
+    if not shutil.which(command):
+        return False
+    # The managed shell launcher needs Git Bash when hosted by native Windows.
+    if Path(command).name.lower() in ("bash", "bash.exe"):
+        return (
+            len(args) == 3 and args[1:] == ["mcp", "codex"]
+            and is_recognized_launcher_name(Path(args[0]).name)
+            and Path(args[0]).is_file()
+        )
+    return is_recognized_launcher_name(Path(command).name) and args == ["mcp", "codex"]
+
+
+def _footer_selection(parsed: dict[str, Any]) -> tuple[bool, str] | None:
+    """None means the native status line. Check user config without starting MCP."""
+    tui = parsed.get("tui")
+    if not isinstance(tui, dict) or tui.get("status_line_provider", "default") == "default":
+        return None
+    choice = tui["status_line_provider"]
+    if isinstance(choice, dict) and choice.get("tool") == STATUSLINE_TOOL:
+        servers = parsed.get("mcp_servers")
+        name = choice.get("server")
+        if isinstance(servers, dict) and isinstance(name, str) and _mcp_launcher_available(servers.get(name)):
+            return True, "LLM HUD MCP selected in user config. Verify the live footer with /statusline."
+        return False, "Check the LLM HUD MCP registration and launcher for tui.status_line_provider."
+    return False, (
+        "tui.status_line_provider overrides the native footer. "
+        "Check /statusline to select the default status line."
+    )
 
 
 def _with_hud(items: list[str]) -> list[str]:
@@ -241,7 +281,11 @@ class CodexProvider(TransactionalProvider):
         )
         if failure is not None:
             return failure
-        return Result(self.id, "installed", f"configured {path}")
+        detail = f"configured {path}"
+        selection = _footer_selection(parsed)
+        if selection:
+            detail += f". {selection[1]}"
+        return Result(self.id, "installed", detail)
 
     def _uninstall_locked(self) -> Result:
         path = codex_config_path()
@@ -360,6 +404,9 @@ class CodexProvider(TransactionalProvider):
             f"{path}; checked base user config only; project .codex/config.toml "
             "and --profile layers may override it at runtime"
         )
+        selection = _footer_selection(parsed)
+        if state is None and selection is not None and items[: len(HUD_ITEMS)] != HUD_ITEMS:
+            return selection
         if items[: len(HUD_ITEMS)] != HUD_ITEMS:
             return False, detail
         if state is None:
@@ -370,4 +417,6 @@ class CodexProvider(TransactionalProvider):
             )
         if _restore_items(items, state) is None:
             return False, f"status_line changed after installation in {path}"
+        if selection:
+            return selection[0], f"Native fields saved in {path}. {selection[1]}"
         return True, detail

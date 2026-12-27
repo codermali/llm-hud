@@ -13,6 +13,7 @@ from unittest import mock
 
 from llm_hud import _tomllib as tomllib
 from llm_hud.cli import build_parser
+from llm_hud.codex_watch import render_rate_limits
 from llm_hud.hud import _display_width
 from llm_hud.providers import agy, claude, provider_by_id
 from llm_hud.providers.codex import HUD_ITEMS, CodexProvider
@@ -119,6 +120,21 @@ class RecoveryTests(unittest.TestCase):
         before = (self.config.read_bytes(), self.state.read_bytes())
         self.assertTrue(self.provider.uninstall().failed)
         self.assertEqual((self.config.read_bytes(), self.state.read_bytes()), before)
+
+    def test_doctor_distinguishes_inactive_native_items_from_default(self):
+        with Environment(LLM_HUD_CODEX_BIN=sys.executable):
+            self.assertEqual(self.provider.install("ignored").status, "installed")
+            base = self.config.read_text()
+            self.config.write_text(base + 'status_line_provider = "default"\n')
+            self.assertEqual(self.cli("doctor")[0], 0)
+            custom = 'status_line_provider = {server="other",tool="footer"}\n'
+            self.config.write_text(base + custom)
+            status, text = self.cli("doctor")
+            self.assertNotEqual(status, 0)
+            self.assertIn("status_line_provider", text)
+            self.assertIn("/statusline", text)
+            self.assertEqual(self.provider.uninstall().status, "uninstalled")
+            self.assertIn(custom, self.config.read_text())
 
     def test_missing_executable_does_not_mask_interrupted_or_corrupt_state(self):
         self.records.mkdir(parents=True)
@@ -272,3 +288,18 @@ class PayloadTests(unittest.TestCase):
             claude._record_observations(a, 500)
             claude._record_observations(b, 980)
             self.assertEqual(claude._record_observations(a, 982)["five_hour"], 482)
+
+    def test_codex_duration_can_be_null_or_missing(self):
+        output = render_rate_limits(
+            {
+                "rateLimits": {
+                    "primary": {"usedPercent": 21, "windowDurationMins": None},
+                    "secondary": {"usedPercent": 17},
+                }
+            },
+            color=False,
+        )
+        self.assertIn("21% used", output)
+        self.assertIn("17% used", output)
+        self.assertNotIn("5h", output)
+        self.assertNotIn("7d", output)

@@ -15,6 +15,7 @@ from typing import TextIO
 
 from llm_hud import __version__
 from llm_hud.providers import (
+    MCP_PROVIDER_IDS,
     PROVIDER_IDS,
     RENDER_PROVIDER_IDS,
     WATCH_PROVIDER_IDS,
@@ -315,6 +316,12 @@ def command_watch(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_mcp(_: argparse.Namespace) -> int:
+    from llm_hud.codex_mcp import serve
+
+    return serve(sys.stdin.buffer, sys.stdout.buffer)
+
+
 def _positive_seconds(value: str) -> float:
     try:
         seconds = float(value)
@@ -353,6 +360,10 @@ def build_parser() -> argparse.ArgumentParser:
     render_parser.add_argument("provider", choices=RENDER_PROVIDER_IDS)
     render_parser.add_argument("--no-color", action="store_true")
     render_parser.set_defaults(handler=command_render)
+
+    mcp = subparsers.add_parser("mcp", help="serve an opt-in status line over MCP stdio")
+    mcp.add_argument("provider", choices=MCP_PROVIDER_IDS)
+    mcp.set_defaults(handler=command_mcp)
 
     watch_parser = subparsers.add_parser(
         "watch", help="show a live foreground provider HUD"
