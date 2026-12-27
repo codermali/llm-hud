@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import PurePosixPath, PureWindowsPath
 
 from llm_hud.paths import home_dir
+from llm_hud.preferences import ANSI_COLORS, DEFAULT, WINDOW_FIELDS, Palette, Style
 
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -146,15 +147,15 @@ def _percent(value: float | None) -> str:
     return "--" if rounded is None else f"{rounded}%"
 
 
-def _used_color(value: float | None) -> str:
+def _used_color(value: float | None, colors: Palette) -> str:
     rounded = _percent_value(value)
     if rounded is None:
-        return "2"
+        return "status-metadata"
     if rounded <= 40:
-        return "32"
+        return colors.normal
     if rounded <= 70:
-        return "33"
-    return "31"
+        return colors.warning
+    return colors.critical
 
 
 def _reset_text(window: UsageWindow) -> str | None:
@@ -190,6 +191,7 @@ def _window_segment(
     compact: bool = False,
     bar_width: int = BAR_WIDTH,
     dense: bool = False,
+    style: Style = DEFAULT,
 ) -> str:
     gap = " " if dense else "  "
     used = window.used
@@ -224,21 +226,26 @@ def _window_segment(
     # A stale window drops to the dim tone so the usage colors only ever speak
     # for a current observation.
     risk = 100.0 - remaining if remaining is not None else used
-    tone = "2" if stale else _used_color(risk)
+    tone = "2" if stale else ANSI_COLORS.get(_used_color(risk, style.colors), "2")
     if compact:
         direction = "left" if remaining is not None else "used"
         summary = "--" if shown is None else f"{_percent(shown)} {direction}"
         return _style(f"{window.label} {summary}", tone, color)
-    bar = _style("█" * filled, tone, color) + _style("░" * (bar_width - filled), "2", color)
+    bar = _style("█" * filled, tone, color) + _style(
+        "░" * (bar_width - filled), "2", color
+    )
     value = _percent(shown)
     percent = _style(value if dense else value.rjust(4), tone, color)
     # A stale window trades "used" for the age marker, so it occupies the same
     # width as the current one it replaces and going stale never reflows the
     # row.  Suppressing the marker then genuinely buys columns back.
-    if shown is not None and not stale:
+    if shown is not None and (not stale or not style.show_age):
         qualifier = "left" if remaining is not None else "used"
         percent = f"{percent} {_style(qualifier, '2', color)}"
-    parts = [window.label if dense else window.label.ljust(label_width), bar, percent]
+    parts = [window.label if dense else window.label.ljust(label_width)]
+    if bar_width:
+        parts.append(bar)
+    parts.append(percent)
     if expired:
         if show_reset:
             parts.append(_style("↻ pending", "2", color))
@@ -251,7 +258,9 @@ def _window_segment(
     return gap.join(parts)
 
 
-def window_text(window: UsageWindow) -> tuple[str, str, str | None]:
+def window_text(
+    window: UsageWindow, style: Style = DEFAULT
+) -> tuple[str, str, str | None]:
     """Compact status, semantic color and separate reset label for a host UI."""
     now = _now()
     remaining = window.remaining
@@ -260,92 +269,152 @@ def window_text(window: UsageWindow) -> tuple[str, str, str | None]:
     if window.resets_at is not None and now > window.resets_at:
         risk = None
         reset = "pending"
-    color = {"31": "red", "33": "yellow", "32": "green"}.get(_used_color(risk), "status-metadata")
-    segment = _window_segment(window, False, now, show_reset=False, bar_width=5, dense=True)
-    return segment, color, reset
+    color = _used_color(risk, style.colors)
+    segment = _window_segment(
+        window,
+        False,
+        now,
+        show_reset=False,
+        show_age=style.show_age,
+        bar_width=0 if style.density == "text" else 5,
+        dense=True,
+        style=style,
+    )
+    return segment, color, reset if style.show_reset else None
 
 
-def render_hud(snapshot: HudSnapshot, color: bool = True) -> str:
+def visible_windows(
+    windows: tuple[UsageWindow, ...], style: Style
+) -> tuple[UsageWindow, ...]:
+    if style.windows is None:
+        return windows
+    return tuple(
+        window
+        for field in style.windows
+        for window in windows
+        if (window.label if window.label in WINDOW_FIELDS else "other") == field
+    )
+
+
+def render_header(
+    snapshot: HudSnapshot, columns: int, color: bool, style: Style
+) -> str:
+    accent = "1;" + ANSI_COLORS.get(style.colors.accent, "38;5;208")
+    parts = []
+    for field in style.header:
+        value = getattr(snapshot, field)
+        if not value:
+            continue
+        value = _sanitize(value)
+        if field == "model" and style.show_effort and snapshot.effort:
+            effort = _sanitize(snapshot.effort)
+            if effort:
+                value = f"{value} {effort}"
+        if field == "cwd":
+            value = _compact_path(value)
+        if not value:
+            continue
+        available = columns - (3 if parts else 0)
+        if available < (2 if parts else 1):
+            break
+        value = _truncate_left(value, available)
+        columns = available - _display_width(value)
+        if field != "model":
+            value = _style(value, accent if field == "provider" else "2", color)
+        parts.append(value)
+    return " · ".join(parts)
+
+
+def render_hud(
+    snapshot: HudSnapshot, color: bool = True, *, style: Style = DEFAULT
+) -> str:
     columns = snapshot.columns if snapshot.columns and snapshot.columns > 0 else 120
-    provider = _sanitize(snapshot.provider)
-    model = _sanitize(snapshot.model) if snapshot.model else None
-    effort = _sanitize(snapshot.effort) if snapshot.effort else None
-    # The effort qualifies the model rather than standing alone, so it joins
-    # that field instead of earning its own separator.
-    if model and effort:
-        model = f"{model} {effort}"
-    cwd = _compact_path(_sanitize(snapshot.cwd) if snapshot.cwd else None)
-    if cwd:
-        prefix = _display_width(provider)
-        if model:
-            prefix += _display_width(model) + 3
-        available = columns - prefix - 3
-        cwd = _truncate_left(cwd, available) if available >= 2 else None
-
-    if model:
-        available = columns - _display_width(provider) - 3
-        model = _truncate_left(model, available) if available >= 2 else None
-    header_parts = [_style(_truncate_left(provider, columns), "1;38;5;208", color)]
-    if model:
-        header_parts.append(model)
-    if cwd:
-        header_parts.append(_style(cwd, "2", color))
-    header = " · ".join(header_parts)
-
-    if not snapshot.windows:
-        return header
+    color = color and style.color
+    header = render_header(snapshot, columns, color, style)
+    windows = visible_windows(snapshot.windows, style)
+    if not windows:
+        return header or "-" * min(2, columns)
 
     now = _now()
-    width = max([2, *(_display_width(w.label) for w in snapshot.windows)])
+    width = max([2, *(_display_width(w.label) for w in windows)])
+    dense_layout = style.density != "auto"
+    default_cells = {"auto": BAR_WIDTH, "compact": 5, "text": 0}[style.density]
 
-    def row(*, dense: bool = False, bar_width: int = BAR_WIDTH, **options: bool) -> str:
-        return ("  " if dense else "    ").join(
-            _window_segment(window, color, now, label_width=width,
-                            dense=dense, bar_width=bar_width, **options)
-            for window in snapshot.windows
+    def segment(
+        window: UsageWindow,
+        *,
+        dense: bool = dense_layout,
+        bar_width: int = default_cells,
+        **options: bool,
+    ) -> str:
+        return _window_segment(
+            window,
+            color,
+            now,
+            label_width=width,
+            dense=dense,
+            bar_width=bar_width,
+            style=style,
+            **options,
         )
 
+    def row(
+        *, dense: bool = dense_layout, bar_width: int = default_cells, **options: bool
+    ) -> str:
+        return ("  " if dense else "    ").join(
+            segment(window, dense=dense, bar_width=bar_width, **options)
+            for window in windows
+        )
+
+    prefix = header + "\n" if header else ""
     # Shed the least load-bearing field first, and only give every window its
     # own line once nothing else can go.  The reset time is supplementary,
     # while the age marker reports that the number beside it may already be
     # wrong, so the marker outlives the timestamp by one step.
-    ladder = (
-        {},
-        {"show_reset": False},
-        {"show_reset": False, "show_age": False},
-    )
-    bars = sum(w.remaining_amount is None for w in snapshot.windows)
+    ladder = []
+    if style.show_reset:
+        ladder.append({"show_reset": True, "show_age": style.show_age})
+    if style.show_age and any(w.age_seconds is not None for w in windows):
+        ladder.append({"show_reset": False, "show_age": True})
+    ladder.append({"show_reset": False, "show_age": False})
+    bars = sum(w.remaining_amount is None for w in windows)
     for options in ladder:
         line = row(**options)
         if _display_width(line) <= columns:
-            return f"{header}\n{line}"
+            return prefix + line
         # Context plus quota windows often miss fitting by a few columns.
         # Tighten spacing first, then resize every bar by the same amount.
-        if len(snapshot.windows) >= 3:
+        if not dense_layout and len(windows) >= 3:
             tight = row(dense=True, **options)
             excess = _display_width(tight) - columns
             if excess <= 0:
-                return f"{header}\n{tight}"
+                return prefix + tight
             if bars and options.get("show_reset") is False:
                 cells = BAR_WIDTH - math.ceil(excess / bars)
                 if cells >= 5:
-                    return f"{header}\n{row(dense=True, bar_width=cells, **options)}"
+                    return prefix + row(dense=True, bar_width=cells, **options)
 
     # One window per line buys back every field, but a single segment can
     # still outgrow a very narrow terminal, and a line Claude Code wraps
     # itself defeats the point of laying them out here.  Shed again per line.
     lines = []
-    for window in snapshot.windows:
+    for window in windows:
         for options in ladder:
-            segment = _window_segment(window, color, now, label_width=width, **options)
-            if _display_width(segment) <= columns:
+            line = segment(window, **options)
+            if _display_width(line) <= columns:
                 break
         else:
-            segment = _window_segment(window, color, now, show_reset=False, dense=True, bar_width=5)
-            if _display_width(segment) > columns:
-                segment = _window_segment(window, color, now, show_reset=False, compact=True)
-            if _display_width(segment) > columns:
+            line = segment(
+                window,
+                show_reset=False,
+                show_age=style.show_age,
+                dense=True,
+                bar_width=0 if style.density == "text" else 5,
+            )
+            if _display_width(line) > columns:
+                line = segment(window, show_reset=False, compact=True)
+            if _display_width(line) > columns:
                 # Avoid showing a truncated number as a different quantity.
-                segment = _truncate_left(window.label + " --", columns)
-        lines.append(segment)
-    return "\n".join([header, *lines])
+                line = _truncate_left(window.label + " --", columns)
+        lines.append(line)
+    return prefix + "\n".join(lines)

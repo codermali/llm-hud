@@ -13,6 +13,7 @@ from llm_hud.paths import (
     provider_journal_path,
     provider_state_path,
 )
+from llm_hud.preferences import active_style
 from llm_hud.providers import CAPABILITIES
 from llm_hud.providers.base import (
     Result,
@@ -328,7 +329,7 @@ def render(raw: bytes, color: bool | None = None) -> str:
         payload, ages=ages, limits=limits,
         padding=padding if type(padding) is int and padding > 0 else 0,
     )
-    footer = render_hud(snapshot, color=color)
+    footer = render_hud(snapshot, color=color, style=active_style("claude"))
     delegated = _delegate_output(raw, state or {})
     return f"{delegated}\n{footer}" if delegated else footer
 
@@ -338,7 +339,7 @@ class ClaudeProvider(TransactionalProvider):
     capabilities = CAPABILITIES[id]
     command = capabilities.command
 
-    def _install_locked(self, command_path: str) -> Result:
+    def _prepare_install(self, command_path: str, *, dry_run: bool) -> Result:
         settings_path = claude_settings_path()
         state_path = provider_state_path(self.id)
         journal_path = provider_journal_path(self.id)
@@ -352,9 +353,10 @@ class ClaudeProvider(TransactionalProvider):
 
         installed_command = _status_line_command(command_path)
         try:
-            _recover_interrupted(
-                state_path, journal_path, settings, settings_path=settings_path
-            )
+            if not dry_run:
+                _recover_interrupted(
+                    state_path, journal_path, settings, settings_path=settings_path
+                )
             existing_state = read_provider_state(
                 state_path, supported_schemas=STATE_SCHEMAS
             )
@@ -399,6 +401,22 @@ class ClaudeProvider(TransactionalProvider):
             "installed_command": installed_command,
             "installed_status_line": configured,
         }
+
+        if dry_run:
+            fields = f"statusLine.command = {installed_command}"
+            if not isinstance(current, dict) or "refreshInterval" not in current:
+                fields += f", refreshInterval = {DEFAULT_REFRESH_INTERVAL}"
+            if original_present:
+                fields += ", preserve original statusLine for recovery"
+            return self._plan(
+                settings_path,
+                fields,
+                present=settings_snapshot is not None,
+                changed=current != configured,
+                previous=existing_state,
+                pending=state,
+            )
+
         def write_config() -> None:
             settings["statusLine"] = configured
             atomic_write_json(

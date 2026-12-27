@@ -257,7 +257,7 @@ class KiroProvider(TransactionalProvider):
     capabilities = CAPABILITIES[id]
     command = capabilities.command
 
-    def _install_locked(self, command_path: str) -> Result:
+    def _prepare_install(self, command_path: str, *, dry_run: bool) -> Result:
         del command_path
         path = kiro_config_path()
         state_path = provider_state_path(self.id)
@@ -272,9 +272,10 @@ class KiroProvider(TransactionalProvider):
             return Result(self.id, "error", f"cannot read {path}: {error}")
 
         try:
-            _recover_interrupted(
-                state_path, journal_path, surfaces, config_path=path
-            )
+            if not dry_run:
+                _recover_interrupted(
+                    state_path, journal_path, surfaces, config_path=path
+                )
             existing_state = read_provider_state(
                 state_path, supported_schemas=STATE_SCHEMAS
             )
@@ -324,6 +325,24 @@ class KiroProvider(TransactionalProvider):
             "config_path": str(config_target),
             "surfaces": state_surfaces,
         }
+
+        if dry_run:
+            changes = [
+                f"{SURFACE_KEYS[surface]}.{key}"
+                for surface in SURFACES
+                for key in MANAGED_SEGMENTS
+                if surfaces[surface][1].get(key) is not True
+            ]
+            return self._plan(
+                path,
+                "enable " + ", ".join(changes)
+                if changes
+                else "chat.statusLine already enabled",
+                present=config_snapshot is not None,
+                changed=bool(changes),
+                previous=existing_state,
+                pending=state,
+            )
 
         def write_config() -> None:
             atomic_write_json(

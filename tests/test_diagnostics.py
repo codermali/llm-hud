@@ -169,3 +169,89 @@ class DiagnosticTests(unittest.TestCase):
         ):
             result = diagnostics._quota("agy", "agy")
         self.assertIn("2 readable", result.message)
+
+    def test_json_is_one_document_even_for_missing_or_invalid_targets(self):
+        for args, expected, issue in (
+            ((), 0, None),
+            (("--provider", "claude"), 1, None),
+            (("--live",), 1, "no_live_target"),
+            (("--provider", "kimi", "--quota"), 2, "unsupported_quota"),
+        ):
+            with self.subTest(args=args):
+                code, text = self.doctor("--json", *args)
+                report = json.loads(text)
+                self.assertEqual(report["schema"], 1)
+                self.assertEqual((code, report["healthy"]), (expected, expected == 0))
+                self.assertEqual(report["issues"], [issue] if issue else [])
+                self.assertNotIn(str(self.root), text)
+                if args == ("--provider", "claude"):
+                    self.assertEqual(report["providers"][0]["issues"], ["missing_cli"])
+
+    def test_json_redacts_banner_paths_and_bad_config(self):
+        private = self.root / "private.json"
+        private.write_text('{"supersecret":true}')
+        with (
+            Environment(LLM_HUD_CONFIG=str(private), LLM_HUD_KIMI_BIN="private-tool"),
+            mock.patch(
+                "llm_hud.cli._probe_version",
+                return_value=("secret v2.11.1 token", True, None),
+            ),
+            mock.patch.object(diagnostics, "live_checks") as live,
+        ):
+            code, text = self.doctor("--json", "--provider", "kimi")
+            live.assert_not_called()
+            self.assertEqual(code, 1)
+            for item in ("private", "token", "secret", str(self.root)):
+                self.assertNotIn(item, text)
+            report = json.loads(text)
+            self.assertEqual(report["issues"], ["invalid_display_config"])
+            self.assertEqual(report["providers"][0]["version"], "2.11.1")
+            self.assertIn("unknown setting", self.doctor("--provider", "kimi")[1])
+
+    def test_json_live_checks_distinguish_skip_and_failure(self):
+        self.assertFalse(CodexProvider().install("ignored").failed)
+        custom = self.root / "style.json"
+        custom.write_text('{"windows":[]}')
+        with (
+            Environment(LLM_HUD_CONFIG=str(custom), LLM_HUD_CODEX_BIN=sys.executable),
+            mock.patch.object(
+                diagnostics,
+                "_codex_config",
+                return_value=diagnostics.Check("skip", "secret"),
+            ),
+            mock.patch.object(diagnostics, "_quota", side_effect=OSError("private")),
+        ):
+            code, text = self.doctor("--json", "--quota", "--provider", "codex")
+            self.assertEqual(code, 1)
+            self.assertNotIn("private", text)
+            self.assertNotIn("secret", text)
+            data = json.loads(text)
+            self.assertTrue(data["quota"] and data["live"])
+            self.assertEqual(data["issues"], [])
+            result = data["providers"][0]
+            self.assertEqual(result["issues"], ["check_failed"])
+            self.assertEqual(
+                result["checks"],
+                [
+                    {"id": "config", "status": "skip"},
+                    {"id": "mcp", "status": "ok"},
+                    {"id": "quota", "status": "fail"},
+                ],
+            )
+
+    def test_json_distinguishes_version_floor_from_failed_probe(self):
+        self.assertFalse(CodexProvider().install("ignored").failed)
+        for result, issue, version in (
+            (("codex-cli 0.98.0", True, None), "version_too_old", "0.98.0"),
+            (("secret 1.2.3", False, "private"), "version_probe_failed", None),
+        ):
+            with (
+                Environment(LLM_HUD_CODEX_BIN=sys.executable),
+                mock.patch("llm_hud.cli._probe_version", return_value=result),
+            ):
+                code, text = self.doctor("--json", "--provider", "codex")
+                self.assertEqual(code, 1)
+                report = json.loads(text)["providers"][0]
+                self.assertEqual(report["minimum_version"], "0.99.0")
+                self.assertEqual(report["version"], version)
+                self.assertEqual(report["issues"], [issue])

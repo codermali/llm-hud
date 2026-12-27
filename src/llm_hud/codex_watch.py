@@ -11,6 +11,7 @@ from typing import Callable, TextIO
 
 from llm_hud.codex_app_server import REQUEST_TIMEOUT, AppServerClient, CodexWatchError
 from llm_hud.hud import HudSnapshot, render_hud
+from llm_hud.preferences import DEFAULT, Style, active_style
 from llm_hud.providers.codex_payload import RateLimitGroup as RateLimitGroup
 from llm_hud.providers.codex_payload import rate_limit_groups
 
@@ -23,10 +24,14 @@ def render_rate_limits(
     cwd: str | None = None,
     columns: int | None = None,
     color: bool = True,
+    style: Style = DEFAULT,
 ) -> str:
     groups = rate_limit_groups(payload)
     if not groups:
         raise CodexWatchError("Codex returned no ChatGPT quota windows")
+    # A model label here identifies a quota group. Keep groups distinguishable.
+    if len(groups) > 1 and "model" not in style.header:
+        style = style._replace(header=(*style.header, "model"))
     blocks = []
     for index, group in enumerate(groups):
         group_name = group.name
@@ -42,6 +47,7 @@ def render_rate_limits(
                     columns=columns,
                 ),
                 color=color,
+                style=style,
             )
         )
     return "\n\n".join(blocks)
@@ -130,6 +136,7 @@ def watch_codex(
                         cwd=cwd,
                         columns=columns,
                         color=color,
+                        style=active_style("codex"),
                     )
                 )
                 if once:

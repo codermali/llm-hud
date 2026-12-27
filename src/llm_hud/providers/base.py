@@ -19,7 +19,17 @@ from llm_hud.storage import (
 
 
 RESULT_STATUSES = frozenset(
-    ("installed", "uninstalled", "skipped", "builtin", "conflict", "forgotten", "error")
+    (
+        "installed",
+        "uninstalled",
+        "skipped",
+        "builtin",
+        "conflict",
+        "forgotten",
+        "error",
+        "planned",
+        "unchanged",
+    )
 )
 
 # Exported into delegated user status-line commands so a wrapper script that
@@ -374,7 +384,7 @@ class Provider:
     def has_recovery_records(self) -> bool:
         return False
 
-    def install(self, command_path: str) -> Result:
+    def install(self, command_path: str, *, dry_run: bool = False) -> Result:
         raise NotImplementedError
 
     def uninstall(self) -> Result:
@@ -445,15 +455,56 @@ class TransactionalProvider(Provider):
             return True
         return False
 
-    def install(self, command_path: str) -> Result:
+    def install(self, command_path: str, *, dry_run: bool = False) -> Result:
         try:
+            if dry_run:
+                # Even opening the lock creates a directory. Never recover or
+                # consume a journal while inspecting a point-in-time snapshot.
+                journal = provider_journal_path(self.id)
+                try:
+                    journal.lstat()
+                except FileNotFoundError:
+                    return self._prepare_install(command_path, dry_run=True)
+                return Result(
+                    self.id,
+                    "conflict",
+                    f"pending transaction at {journal}. "
+                    "Recover it before previewing installation.",
+                )
             with ProviderLock(provider_state_path(self.id)):
-                return self._install_locked(command_path)
+                return self._prepare_install(command_path, dry_run=False)
         except (OSError, RuntimeError) as error:
             return Result(self.id, "error", str(error))
 
-    def _install_locked(self, command_path: str) -> Result:
+    def _prepare_install(self, command_path: str, *, dry_run: bool) -> Result:
         raise NotImplementedError
+
+    def _plan(
+        self,
+        path: Path,
+        fields: str,
+        *,
+        present: bool,
+        changed: bool,
+        previous: dict[str, Any] | None,
+        pending: dict[str, Any],
+    ) -> Result:
+        """Describe managed values only. Never echo arbitrary config or old commands."""
+
+        def operation(exists: bool, modified: bool) -> str:
+            if not exists:
+                return "create"
+            return "update" if modified else "keep"
+
+        action = operation(present, changed)
+        backup = operation(previous is not None, pending != previous)
+        status = "unchanged" if action == backup == "keep" else "planned"
+        return Result(
+            self.id,
+            status,
+            f"{action} {path} ({fields}). "
+            f"{backup} recovery record {provider_state_path(self.id)}",
+        )
 
     def uninstall(self) -> Result:
         try:

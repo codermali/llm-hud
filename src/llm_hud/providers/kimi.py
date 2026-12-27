@@ -14,8 +14,8 @@ class KimiProvider(Provider):
     capabilities = CAPABILITIES[id]
     command = capabilities.command
 
-    def install(self, command_path: str) -> Result:
-        del command_path
+    def install(self, command_path: str, *, dry_run: bool = False) -> Result:
+        del command_path, dry_run
         if not self.available():
             return Result(self.id, "error", "kimi command was not detected")
         return Result(

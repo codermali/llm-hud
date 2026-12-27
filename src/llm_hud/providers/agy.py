@@ -5,11 +5,13 @@ import os
 from pathlib import Path
 from typing import Any
 
+from llm_hud.hud import render_hud
 from llm_hud.paths import (
     agy_settings_path,
     provider_journal_path,
     provider_state_path,
 )
+from llm_hud.preferences import active_style
 from llm_hud.providers import CAPABILITIES
 from llm_hud.providers.agy_command import (
     _launcher_problem,
@@ -18,8 +20,8 @@ from llm_hud.providers.agy_command import (
 )
 from llm_hud.providers.agy_payload import (
     _parse_iso_timestamp as _parse_iso_timestamp,
-    render_footer,
-    snapshot_from_payload as snapshot_from_payload,
+    render_footer as render_footer,
+    snapshot_from_payload,
 )
 from llm_hud.providers.base import (
     Result,
@@ -237,7 +239,9 @@ def render(raw: bytes, color: bool | None = None) -> str:
     payload = decode_payload(raw)
     if color is None:
         color = not bool(os.environ.get("NO_COLOR"))
-    footer = render_footer(payload, color=color)
+    footer = render_hud(
+        snapshot_from_payload(payload), color=color, style=active_style("agy")
+    )
     try:
         state = read_provider_state(
             provider_state_path("agy"), supported_schemas=STATE_SCHEMAS
@@ -256,7 +260,7 @@ class AgyProvider(TransactionalProvider):
     capabilities = CAPABILITIES[id]
     command = capabilities.command
 
-    def _install_locked(self, command_path: str) -> Result:
+    def _prepare_install(self, command_path: str, *, dry_run: bool) -> Result:
         settings_path = agy_settings_path()
         state_path = provider_state_path(self.id)
         journal_path = provider_journal_path(self.id)
@@ -270,9 +274,10 @@ class AgyProvider(TransactionalProvider):
 
         installed_command = _status_line_command(command_path)
         try:
-            _recover_interrupted(
-                state_path, journal_path, settings, settings_path=settings_path
-            )
+            if not dry_run:
+                _recover_interrupted(
+                    state_path, journal_path, settings, settings_path=settings_path
+                )
             existing_state = read_provider_state(
                 state_path, supported_schemas=STATE_SCHEMAS
             )
@@ -312,6 +317,23 @@ class AgyProvider(TransactionalProvider):
             "installed_command": installed_command,
             "installed_status_line": configured,
         }
+
+        if dry_run:
+            fields = f"statusLine.command = {installed_command}"
+            if isinstance(current, dict) and current.get("enabled") is False:
+                fields += ", enable custom status line"
+            if isinstance(current, dict) and current.get("stack_with_default"):
+                fields += ", replace built-in status line"
+            if original_present:
+                fields += ", preserve original statusLine for recovery"
+            return self._plan(
+                settings_path,
+                fields,
+                present=settings_snapshot is not None,
+                changed=not _status_line_equals(current, configured),
+                previous=existing_state,
+                pending=state,
+            )
 
         def write_config() -> None:
             settings["statusLine"] = configured

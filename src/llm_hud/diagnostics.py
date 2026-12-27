@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Iterator, Literal
+from typing import Any, Callable, Iterator, Literal
 
-from llm_hud.providers.base import DELEGATION_ENV_VAR
+from llm_hud.providers.base import DELEGATION_ENV_VAR, Provider
 from llm_hud.storage import loads_json_strict
 
 
@@ -23,6 +24,7 @@ QUOTA_PROVIDERS = ("codex", "agy")
 class Check:
     status: Literal["ok", "skip", "fail"]
     message: str
+    name: str = ""
 
 
 class ProbeError(Exception):
@@ -69,6 +71,7 @@ def _replay(operation: str, provider: str, data: bytes) -> bytes:
             "COLUMNS": "88",
             "NO_COLOR": "1",
         }
+        env.pop("LLM_HUD_CONFIG", None)
         return _run(
             sys.executable, "-I", "-B", *entry, operation, provider, data=data, env=env
         )
@@ -232,13 +235,13 @@ def live_checks(provider: str, command: str, *, quota: bool) -> Iterator[Check]:
         probes.append(("quota", _quota, (provider, command)))
     for label, probe, args in probes:
         try:
-            yield probe(*args)
+            result = probe(*args)
         except ProbeError as error:
-            yield Check("fail", f"{provider} {label}: {error}")
+            result = Check("fail", f"{provider} {label}: {error}")
         except subprocess.TimeoutExpired:
-            yield Check("fail", f"{provider} {label}: timed out")
+            result = Check("fail", f"{provider} {label}: timed out")
         except OSError:
-            yield Check("fail", f"{provider} {label}: could not run the check")
+            result = Check("fail", f"{provider} {label}: could not run the check")
         except (
             ValueError,
             TypeError,
@@ -247,4 +250,91 @@ def live_checks(provider: str, command: str, *, quota: bool) -> Iterator[Check]:
             AttributeError,
             RecursionError,
         ):
-            yield Check("fail", f"{provider} {label}: invalid client response")
+            result = Check("fail", f"{provider} {label}: invalid client response")
+        yield replace(result, name=label.lower())
+
+
+def client_version(line: str) -> str | None:
+    """Keep version numbers only. Client banners can contain arbitrary user data."""
+    match = re.search(r"\b[vV]?([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})\b", line)
+    return match.group(1) if match else None
+
+
+@dataclass(frozen=True)
+class ProviderReport:
+    provider: Provider
+    available: bool
+    configured: bool
+    version: str | None
+    summary: str
+    issues: list[str]
+    checks: list[Check]
+
+    def public(self) -> dict[str, Any]:
+        """Allowlist safe fields. Never serialize human details or client output."""
+        capabilities = self.provider.capabilities
+        minimum = capabilities.minimum_version
+        return {
+            "id": self.provider.id,
+            "integration": capabilities.integration,
+            "available": self.available,
+            "configured": self.configured,
+            "version": self.version,
+            "minimum_version": ".".join(map(str, minimum)) if minimum else None,
+            "healthy": not self.issues,
+            "issues": self.issues,
+            "checks": [
+                {"id": item.name, "status": item.status} for item in self.checks
+            ],
+        }
+
+
+def inspect_provider(
+    provider: Provider,
+    probe: Callable[[str], tuple[str, bool, str | None]],
+    *,
+    required: bool,
+    live: bool,
+    quota: bool,
+) -> ProviderReport:
+    executable = provider.executable()
+    configured, detail = provider.configured()
+    if provider.capabilities.integration == "builtin":
+        state = "built in" if configured else "not available"
+    else:
+        state = "configured" if configured else "not configured"
+    version = None
+    issues = []
+    checks = []
+    if executable is None:
+        installed = "not installed"
+        if required or configured or provider.has_recovery_records():
+            issues.append("missing_cli")
+    else:
+        installed, healthy, error = probe(executable)
+        if error:
+            installed = f"{installed} ({error})"
+        if not healthy:
+            issues.append("version_probe_failed")
+        else:
+            version = client_version(installed)
+            minimum = provider.capabilities.minimum_version
+            if minimum and version and tuple(map(int, version.split("."))) < minimum:
+                required_version = ".".join(map(str, minimum))
+                detail += f". This integration needs {provider.command} {required_version} or later"
+                issues.append("version_too_old")
+        if not configured:
+            issues.append("not_configured")
+        if live and not issues:
+            checks = list(live_checks(provider.id, executable, quota=quota))
+            if any(item.status == "fail" for item in checks):
+                issues.append("check_failed")
+    return ProviderReport(
+        provider,
+        executable is not None,
+        configured,
+        version,
+        f"{provider.id}: {installed}; {state}; {detail}",
+        issues,
+        checks,
+    )

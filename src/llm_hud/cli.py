@@ -4,7 +4,6 @@ import io
 import json
 import math
 import os
-import re
 import stat
 import sys
 from pathlib import Path
@@ -172,10 +171,14 @@ def command_install(args: argparse.Namespace) -> int:
         print("No supported coding-agent CLI was detected.")
         return 1
     ok = True
+    if args.dry_run:
+        print("Dry run. Client settings and recovery records will stay unchanged.")
     for provider in selected:
         if not provider.available():
-            print(f"note: the {provider.id} CLI was not detected; configuring it anyway")
-        ok = _print_result(provider.install(_command_path())) and ok
+            action = "previewing only" if args.dry_run else "configuring it anyway"
+            print(f"note: the {provider.id} CLI was not detected; {action}")
+        result = provider.install(_command_path(), dry_run=args.dry_run)
+        ok = _print_result(result) and ok
     return 0 if ok else 1
 
 
@@ -224,58 +227,65 @@ def _probe_version(command: str) -> tuple[str, bool, str | None]:
 
 
 def command_doctor(args: argparse.Namespace | None) -> int:
+    from llm_hud.diagnostics import QUOTA_PROVIDERS, inspect_provider
+    from llm_hud.preferences import PreferenceError, read_styles
+
     selected = getattr(args, "provider", "all")
     quota = getattr(args, "quota", False)
     live = getattr(args, "live", False) or quota
-    if live:
-        from llm_hud.diagnostics import QUOTA_PROVIDERS, live_checks
+    as_json = getattr(args, "json", False)
+    reports = []
+    issues = []
 
-        if quota and selected != "all" and selected not in QUOTA_PROVIDERS:
-            print("--quota supports codex and agy only", file=sys.stderr)
-            return 2
-    healthy = True
-    checked = False
-    quota_checked = False
-    for provider in _selected(selected, include_unavailable=True):
-        executable = provider.executable()
-        configured, detail = provider.configured()
-        if provider.capabilities.integration == "builtin":
-            state = "built in" if configured else "not available"
-        else:
-            state = "configured" if configured else "not configured"
-        if executable is None:
-            installed, executable_healthy = "not installed", False
-        else:
-            installed, executable_healthy, probe_error = _probe_version(executable)
-            if probe_error:
-                installed = f"{installed} ({probe_error})"
-            minimum = provider.capabilities.minimum_version
-            version = re.search(r"\b[vV]?(\d{1,4})\.(\d{1,4})\.(\d{1,4})\b", installed)
-            if executable_healthy and minimum and version and tuple(map(int, version.groups())) < minimum:
-                required = ".".join(map(str, minimum))
-                detail += f". This integration needs {provider.command} {required} or later"
-                executable_healthy = False
-        print(f"{provider.id}: {installed}; {state}; {detail}")
-        if executable is None:
-            if selected != "all" or configured or provider.has_recovery_records():
-                healthy = False
-        elif not configured or not executable_healthy:
-            healthy = False
-        elif live:
-            checked = True
-            check_quota = quota and provider.id in QUOTA_PROVIDERS
-            quota_checked |= check_quota
-            for result in live_checks(provider.id, executable, quota=check_quota):
-                print(f"  [{result.status}] {result.message}")
-                if result.status == "fail":
-                    healthy = False
-    if live and not checked:
-        print("No configured and available CLI to check.", file=sys.stderr)
-        return 1
-    if quota and not quota_checked:
-        print("No configured Codex or Antigravity CLI to check quotas.", file=sys.stderr)
-        return 1
-    return 0 if healthy else 1
+    def issue(code: str, message: str) -> None:
+        issues.append(code)
+        if not as_json:
+            print(message, file=sys.stderr)
+
+    if quota and selected != "all" and selected not in QUOTA_PROVIDERS:
+        issue("unsupported_quota", "--quota supports codex and agy only")
+        status = 2
+    else:
+        try:
+            read_styles()
+        except PreferenceError as error:
+            issue("invalid_display_config", f"Invalid display configuration: {error}")
+        for provider in _selected(selected, include_unavailable=True):
+            report = inspect_provider(
+                provider,
+                _probe_version,
+                required=selected != "all",
+                live=live,
+                quota=quota and provider.id in QUOTA_PROVIDERS,
+            )
+            reports.append(report)
+            if not as_json:
+                print(report.summary)
+                for item in report.checks:
+                    print(f"  [{item.status}] {item.message}")
+        if live and not any(report.checks for report in reports):
+            issue("no_live_target", "No configured and available CLI to check.")
+        elif quota and not any(c.name == "quota" for r in reports for c in r.checks):
+            issue(
+                "no_quota_target",
+                "No configured Codex or Antigravity CLI to check quotas.",
+            )
+        status = int(bool(issues) or any(report.issues for report in reports))
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "llm_hud_version": __version__,
+                    "healthy": status == 0,
+                    "live": live,
+                    "quota": quota,
+                    "issues": issues,
+                    "providers": [report.public() for report in reports],
+                }
+            )
+        )
+    return status
 
 
 def _write_utf8_line(text: str, stream: TextIO | None = None) -> None:
@@ -300,6 +310,28 @@ def _write_utf8_line(text: str, stream: TextIO | None = None) -> None:
         )
         target.write(safe)
     target.flush()
+
+
+def command_preview(args: argparse.Namespace) -> int:
+    import shutil
+
+    from llm_hud.preferences import PreferenceError, read_styles
+    from llm_hud.preview import preview
+
+    if args.columns is not None and args.columns < 1:
+        print("--columns must be positive", file=sys.stderr)
+        return 2
+    try:
+        styles = read_styles(args.config)
+    except PreferenceError as error:
+        print(f"Invalid display configuration: {error}", file=sys.stderr)
+        return 1
+    columns = args.columns or shutil.get_terminal_size((120, 24)).columns
+    color = not args.no_color and not os.environ.get("NO_COLOR")
+    _write_utf8_line(
+        preview(args.provider or args.target or "all", styles, columns, color)
+    )
+    return 0
 
 
 def command_render(args: argparse.Namespace) -> int:
@@ -391,6 +423,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     install = subparsers.add_parser("install", help="configure detected agent CLIs")
     install.add_argument("--provider", choices=("all", *PROVIDER_IDS), default="all")
+    install.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="preview managed settings and backups without writing files",
+    )
     install.set_defaults(handler=command_install)
 
     uninstall = subparsers.add_parser("uninstall", help="restore agent HUD settings")
@@ -408,7 +445,31 @@ def build_parser() -> argparse.ArgumentParser:
                         help="check client settings and replay local HUD samples without opening a chat")
     doctor.add_argument("--quota", action="store_true",
                         help="also query account quotas via Codex and agy (implies --live)")
+    doctor.add_argument(
+        "--json",
+        action="store_true",
+        help="emit one machine-readable report without paths or client output",
+    )
     doctor.set_defaults(handler=command_doctor)
+
+    preview = subparsers.add_parser(
+        "preview",
+        help="preview sample HUDs offline without a client or account",
+        description="Show sample HUDs. Codex previews the optional graphical footer. "
+        "Native client status lines are controlled by their hosts.",
+    )
+    choices = ("all", *RENDER_PROVIDER_IDS, *MCP_PROVIDER_IDS, "codex-watch")
+    target = preview.add_mutually_exclusive_group()
+    target.add_argument("target", nargs="?", choices=choices)
+    target.add_argument("--provider", choices=choices)
+    preview.add_argument(
+        "--columns", "--width", type=int, help="simulate a terminal width"
+    )
+    preview.add_argument(
+        "--config", type=Path, help="read preferences from this JSON file"
+    )
+    preview.add_argument("--no-color", action="store_true")
+    preview.set_defaults(handler=command_preview)
 
     render_parser = subparsers.add_parser("render", help="render a provider HUD")
     render_parser.add_argument("provider", choices=RENDER_PROVIDER_IDS)

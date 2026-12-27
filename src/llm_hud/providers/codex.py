@@ -209,7 +209,7 @@ class CodexProvider(TransactionalProvider):
             )
         )
 
-    def _install_locked(self, command_path: str) -> Result:
+    def _prepare_install(self, command_path: str, *, dry_run: bool) -> Result:
         del command_path
         path = codex_config_path()
         state_path = provider_state_path(self.id)
@@ -227,13 +227,14 @@ class CodexProvider(TransactionalProvider):
             return Result(self.id, "error", f"cannot read {path}: {error}")
 
         try:
-            _recover_interrupted(
-                state_path,
-                journal_path,
-                current_present,
-                current,
-                config_path=path,
-            )
+            if not dry_run:
+                _recover_interrupted(
+                    state_path,
+                    journal_path,
+                    current_present,
+                    current,
+                    config_path=path,
+                )
             existing_state = read_provider_state(
                 state_path, supported_schemas=STATE_SCHEMAS
             )
@@ -270,6 +271,23 @@ class CodexProvider(TransactionalProvider):
             updated = set_array(text, "tui", "status_line", installed)
         except (tomllib.TOMLDecodeError, ValueError) as error:
             return Result(self.id, "error", str(error))
+
+        if dry_run:
+            fields = "tui.status_line = " + ", ".join(HUD_ITEMS)
+            extras = len(installed) - len(HUD_ITEMS)
+            if extras:
+                fields += f" + {extras} existing item(s)"
+            selection = _footer_selection(parsed)
+            if selection:
+                fields += f". {selection[1]}"
+            return self._plan(
+                path,
+                fields,
+                present=config_snapshot is not None,
+                changed=current != installed,
+                previous=existing_state,
+                pending=state,
+            )
 
         def write_config() -> None:
             atomic_write_text(

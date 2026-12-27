@@ -54,6 +54,7 @@ def measure(launcher: str, provider: str, runs: int) -> float:
     # Never invoke the user's delegated status line or modify their cache.
     with tempfile.TemporaryDirectory() as state:
         env = {**os.environ, "LLM_HUD_STATE_DIR": state, "COLUMNS": "120"}
+        env.pop("LLM_HUD_CONFIG", None)
         for _ in range(runs + 2):
             start = time.perf_counter()
             result = subprocess.run(

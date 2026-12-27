@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import replace
 from typing import Any, BinaryIO
 
 from llm_hud import __version__
-from llm_hud.hud import render_hud, window_text
+from llm_hud.hud import render_header, visible_windows, window_text
+from llm_hud.preferences import Style, active_style
 from llm_hud.providers.codex_payload import STATUSLINE_TOOL, statusline_snapshot
 
 URI = "ui://llm-hud/codex"
@@ -28,29 +28,40 @@ _TOOL = {
 }
 
 
-def render_tree(state: object) -> dict[str, Any]:
-    """Return a bounded UI tree. Codex supplies the actual width and wraps the row."""
+def footer_rows(
+    state: object, style: Style, columns: int = 64
+) -> list[list[tuple[str, str]]]:
+    """Build the same text and semantic colors for Codex and offline previews."""
     snapshot = statusline_snapshot(state)
-
-    def text(content: str, color: str) -> dict[str, Any]:
-        props: dict[str, Any] = {"preserveWhitespace": True}
-        if not os.environ.get("NO_COLOR"):
-            props["color"] = color
-        return {"type": "text", "props": props, "children": [content]}
-
-    header = render_hud(replace(snapshot, windows=(), columns=64), color=False)
-    title = text(header, "status-model")
-    if not snapshot.windows:
-        return title
+    windows = visible_windows(snapshot.windows, style)
+    header = render_header(snapshot, columns, False, style)
     # Inline Codex may grant only one row. Keep percentages ahead of the
     # header and reset times so they survive the host's vertical clipping.
     items = []
-    details = [title]
-    for window in snapshot.windows:
-        label, tone, reset = window_text(window)
-        items.append(text(label, tone))
+    details = []
+    if header or not windows:
+        details.append((header or "--", style.colors.accent or "status-model"))
+    for window in windows:
+        label, tone, reset = window_text(window, style)
+        items.append((label, tone))
         if reset:
-            details.append(text(f"{window.label} ↻ {reset}", "status-metadata"))
+            details.append((f"{window.label} ↻ {reset}", "status-metadata"))
+    return [row for row in (items, details) if row]
+
+
+def render_tree(state: object, *, style: Style | None = None) -> dict[str, Any]:
+    """Return a bounded UI tree. Codex supplies the actual width and wraps the row."""
+    style = style or active_style("codex")
+
+    def text(content: str, color: str) -> dict[str, Any]:
+        props: dict[str, Any] = {"preserveWhitespace": True}
+        if style.color and not os.environ.get("NO_COLOR"):
+            props["color"] = color
+        return {"type": "text", "props": props, "children": [content]}
+
+    rows = footer_rows(state, style)
+    if len(rows) == len(rows[0]) == 1:
+        return text(*rows[0][0])
     return {
         "type": "col",
         "props": {"gap": 0},
@@ -58,9 +69,9 @@ def render_tree(state: object) -> dict[str, Any]:
             {
                 "type": "row",
                 "props": {"gap": 2, "rowGap": 0, "wrap": "wrap"},
-                "children": row,
+                "children": [text(*item) for item in row],
             }
-            for row in (items, details)
+            for row in rows
         ],
     }
 

@@ -33,7 +33,11 @@ def read(state):
 
 def responses(data):
     out = io.BytesIO()
-    with mock.patch("subprocess.Popen", side_effect=AssertionError("no app server")):
+    with (
+        tempfile.TemporaryDirectory() as directory,
+        Environment(LLM_HUD_STATE_DIR=directory),
+        mock.patch("subprocess.Popen", side_effect=AssertionError("no app server")),
+    ):
         serve(io.BytesIO(data), out)
     return [json.loads(line) for line in out.getvalue().splitlines()]
 
