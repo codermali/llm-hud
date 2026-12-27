@@ -24,7 +24,7 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 
 需要恢复所有客户端的原有设置时，执行 `llm-hud uninstall`。此操作会保留程序本身。**发生冲突请先保留备份**，按[恢复指南](docs/recovery.md)处理。
 
-> 升级到 [1.2.0](https://github.com/codermali/llm-hud/releases/tag/v1.2.0) 可直接重跑安装命令。图形底栏仍需主动启用。从 1.1.0 起， `--forget` 必须明确指定 `--provider`，请检查相关自动化脚本。普通卸载用法不变。开发者也可[从源码安装](docs/installation.md#从源码验证当前分支)。
+> 升级到 [1.3.0](https://github.com/codermali/llm-hud/releases/tag/v1.3.0) 可直接重跑安装命令。图形底栏仍需主动启用。从 1.1.0 起，`--forget` 必须明确指定 `--provider`，请检查相关自动化脚本。普通卸载用法不变。开发者也可[从源码安装](docs/installation.md#从源码验证当前分支)。
 
 ## 客户端支持
 
@@ -40,17 +40,17 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 
 [查看版本、字段说明及实测范围](docs/compatibility.md)
 
-## 开发版试用
+## 预览和诊断
 
-在仓库根目录执行下列命令。已发布的 1.2.0 暂不包含这些选项。
+从 1.3.0 起，可以先查看受管配置的变更、用样本预览 HUD，或导出脱敏的诊断结果。
 
 ```bash
-python3 -B bin/llm-hud install --dry-run
-python3 -B bin/llm-hud preview --columns 88
-python3 -B bin/llm-hud doctor --json
+llm-hud install --dry-run
+llm-hud preview --columns 88
+llm-hud doctor --json
 ```
 
-先[核对即将调整的客户端配置](docs/installation.md#预览客户端配置)，也可以在未登录或未安装客户端时[试调字段、顺序、密度和颜色](docs/appearance.md)。[JSON 诊断](docs/compatibility.md#机器可读诊断)适合脚本和问题报告。
+[安装预览](docs/installation.md#预览客户端配置)不会写入设置。无需登录即可[试调字段、顺序、密度和颜色](docs/appearance.md)。[JSON 诊断](docs/compatibility.md#机器可读诊断)适合脚本和问题报告。
 
 ## 常用操作
 
@@ -84,7 +84,7 @@ python3 -B bin/llm-hud doctor --json
 
 ## 开发与维护
 
-项目遵循语义化版本。开发环境及测试见 [CONTRIBUTING.md](CONTRIBUTING.md)，升级合同和发布流程见[维护者文档](docs/maintainers.md)。提交 [Issue](https://github.com/codermali/llm-hud/issues) 时请附系统、Python 和各 CLI 版本，以及脱敏后的 `llm-hud doctor` 输出。
+项目遵循语义化版本。开发环境及测试见 [CONTRIBUTING.md](CONTRIBUTING.md)，升级合同和发布流程见[维护者文档](docs/maintainers.md)。提交 [Issue](https://github.com/codermali/llm-hud/issues) 时请附系统、Python 和各 CLI 版本，以及 `llm-hud doctor --json` 输出。
 
 > 本项目完全由大模型开发。代码、测试与文档由 Anthropic Claude、OpenAI Codex 和 Google Antigravity（Gemini）共同编写，人类维护者负责提出需求、审查结果与发布决策。
 

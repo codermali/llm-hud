@@ -39,11 +39,11 @@ llm-hud doctor --quota --provider agy
 
 ### 机器可读诊断
 
-当前开发分支支持 `doctor --json`。可与 `--provider`、`--live` 和 `--quota` 组合。诊断范围与同参数的文本模式一致。显示配置也会校验，样本回放独立使用默认样式。
+从 1.3.0 起支持 `doctor --json`。可与 `--provider`、`--live` 和 `--quota` 组合。诊断范围与同参数的文本模式一致。显示配置也会校验，样本回放独立使用默认样式。
 
 ```bash
-python3 -B bin/llm-hud doctor --json
-python3 -B bin/llm-hud doctor --provider codex --live --json
+llm-hud doctor --json
+llm-hud doctor --provider codex --live --json
 ```
 
 标准输出为单个 JSON 对象。字段 `schema` 当前为 1，`llm_hud_version` 为程序版本，`live` 和 `quota` 反映实际启用的检查模式。`healthy` 给出整体结论，`issues` 记录全局问题，如 `invalid_display_config`、`no_live_target` 或 `no_quota_target`。

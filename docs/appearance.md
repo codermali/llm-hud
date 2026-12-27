@@ -2,16 +2,16 @@
 
 [返回首页](../README.md) · [客户端差异](compatibility.md) · [配置路径](installation.md)
 
-本页适用于当前开发分支。在仓库根目录用 `python3 -B bin/llm-hud` 运行。1.2.0 发布包没有这些选项。
+需要 LLM HUD 1.3.0 或更高版本。尚未安装时，可在仓库根目录用 `python3 -B bin/llm-hud` 代替 `llm-hud`。
 
 ## 先看效果
 
 ```bash
-python3 -B bin/llm-hud preview --columns 88 --no-color
-python3 -B bin/llm-hud preview claude --columns 60
-python3 -B bin/llm-hud preview agy
-python3 -B bin/llm-hud preview codex
-python3 -B bin/llm-hud preview codex-watch
+llm-hud preview --columns 88 --no-color
+llm-hud preview claude --columns 60
+llm-hud preview agy
+llm-hud preview codex
+llm-hud preview codex-watch
 ```
 
 不指定客户端时按上述顺序展示四个示例。也可用 `--provider claude` 选择。示例使用本地合成输入，无需安装客户端或登录，不执行原有状态栏命令，不写入设置、恢复记录或观测缓存。示例中的额度、路径和重置时间仅用于排版。
@@ -37,7 +37,7 @@ python3 -B bin/llm-hud preview codex-watch
 ```
 
 ```bash
-python3 -B bin/llm-hud preview claude --config hud-example.json --columns 88 --no-color
+llm-hud preview claude --config hud-example.json --columns 88 --no-color
 ```
 
 ```text
