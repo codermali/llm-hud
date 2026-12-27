@@ -40,6 +40,18 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 
 [查看版本、字段说明及实测范围](docs/compatibility.md)
 
+## 开发版试用
+
+在仓库根目录执行下列命令。已发布的 1.2.0 暂不包含这些选项。
+
+```bash
+python3 -B bin/llm-hud install --dry-run
+python3 -B bin/llm-hud preview --columns 88
+python3 -B bin/llm-hud doctor --json
+```
+
+先[核对即将调整的客户端配置](docs/installation.md#预览客户端配置)，也可以在未登录或未安装客户端时[试调字段、顺序、密度和颜色](docs/appearance.md)。[JSON 诊断](docs/compatibility.md#机器可读诊断)适合脚本和问题报告。
+
 ## 常用操作
 
 | 目的 | 命令 |

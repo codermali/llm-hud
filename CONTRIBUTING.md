@@ -30,6 +30,7 @@ scripts/runtime_control.py       独立于当前运行时的启动控制
 scripts/bench_render.py          状态栏端到端基准
 scripts/check_clients.py         临时目录中的真实客户端检查
 scripts/check_terminal.py        交互界面检查与配置还原
+scripts/client_report.py         兼容性 JSON 报告和工作流摘要
 scripts/terminal_gateway.py      仅监听本机的 Messages 测试服务
 scripts/verify_distribution.py   wheel/sdist 内容检查
 .github/workflows/               跨平台测试和 Release 工作流
@@ -50,6 +51,8 @@ src/llm_hud/
 ├── runtime_cleanup.py           运行时修复隔离和旧版本清理
 ├── runtime.py                   版本化运行时与激活记录
 ├── paths.py                     配置和状态路径
+├── preferences.py               显示偏好校验与按客户端覆盖
+├── preview.py                   使用本地样本的离线预览
 ├── storage.py                   文件、锁、快照和 JSON 操作
 ├── toml_edit.py                 保守修改 Codex TOML 配置
 └── providers/
@@ -122,11 +125,24 @@ python scripts/check_terminal.py kimi
 python scripts/check_terminal.py codex
 ```
 
-Claude 和 Kimi 用公开 CLI 进入临时空工作区，使用独立 HOME 和虚构的本地测试密钥。对话请求发往 `127.0.0.1` 的临时端口。脚本仅在确认工作区为空后处理首次信任提示，不会信任源码仓库。Claude 检查两轮流式响应之间的上下文余量变化，Kimi 检查内置工具栏、`/status` 和 `/usage`，并核对安装及卸载没有改写其工具栏。限额、重置时间、缺失字段与超额等场景由离线样本补充覆盖。没有订阅账号也应继续执行这两层检查。
+Claude 和 Kimi 用公开 CLI 进入临时空工作区，使用独立 HOME 和虚构的本地测试密钥。对话请求发往 `127.0.0.1` 的临时端口。脚本仅在确认工作区为空后处理首次信任提示，不会信任源码仓库。Claude 检查两轮流式响应之间的上下文余量变化和会话内切换显示密度，Kimi 检查内置工具栏、`/status` 和 `/usage`，并核对安装及卸载没有改写其工具栏。限额、重置时间、缺失字段与超额等场景由离线样本补充覆盖。没有订阅账号也应继续执行这两层检查。
 
-Windows 的 Codex 检查使用原生 Python 3.13、Git Bash 和 `codex.exe`。用 `python -m pip install pyte==0.8.2 pywinpty==3.1.2` 准备依赖，再执行 `python scripts/check_terminal.py codex`。脚本用 Git Bash 做托管安装，检查 MCP 命令，实际进入 Codex 主界面，切回原生字段后重新启动，再恢复配置并卸载。模型提供方指向本机回环地址，不发起模型对话。
+Windows 的 Codex 检查使用原生 Python 3.13、Git Bash 和 `codex.exe`。用 `python -m pip install pyte==0.8.2 pywinpty==3.1.2` 准备依赖，再执行 `python scripts/check_terminal.py codex`。脚本用 Git Bash 做托管安装，检查 MCP 命令，实际进入 Codex 主界面并确认自定义标题顺序，切回原生字段后重新启动，再恢复配置并卸载。模型提供方指向本机回环地址，不发起模型对话。
 
 [Client compatibility](https://github.com/codermali/llm-hud/actions/workflows/clients.yml) 可手动选择 `installed`、`windows`、`terminal` 或 `all`。客户端界面文字、平台包布局或首次启动提示变化时，应先确认具体变化，再调整检查。
+
+### 兼容性报告
+
+```bash
+python3 scripts/check_clients.py --require-all --report installed.json
+python3 scripts/check_terminal.py claude --report claude.json
+```
+
+两个脚本接受可选的 `--report 文件路径`，每次写入一份 JSON，请为各次运行选择独立的文件名。报告包含 UTC 检查时间、系统和架构、Python 与 LLM HUD 版本、检查类型、整体结论与分客户端结果。工作流还会记录 Git 提交。客户端版本只保留三段数字，无法提取时为 `null`。不会写入账号、配置、对话、终端日志或异常原文。
+
+读取 `clients` 中各项的 `status` 和 `checks`。结果为 `ok`、`skip` 或 `fail`，中断后未完成的客户端保留 `not_run`。安装检查复用 `doctor --live --json`，另做只读预览、配置读回、重装和恢复检查。终端检查只覆盖本次选择的客户端。即使可选检查被跳过，整体仍可能通过。
+
+每周和手动执行的客户端工作流在各作业摘要中列出结果，并将每组报告分别上传为 `compatibility-*` 工件，保留 30 天。脚本失败时仍尝试保存部分结果。安装依赖阶段失败或进程被强制中止时可能没有报告。
 
 ## 提交问题
 
@@ -134,7 +150,7 @@ Bug 报告请附上：
 
 - 操作系统及版本；
 - Python、LLM HUD 和目标 CLI 版本；
-- `llm-hud doctor` 输出；
+- `llm-hud doctor --json` 输出，旧版本请附脱敏后的 `llm-hud doctor` 输出；
 - 最小复现步骤；
 - 是否使用自定义安装目录、provider 配置目录或 Python。
 

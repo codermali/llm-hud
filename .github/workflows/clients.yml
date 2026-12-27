@@ -33,7 +33,15 @@ jobs:
           brew install --cask claude-code codex antigravity-cli kiro-cli
           brew install kimi-code
       - name: Check installed clients without signing in
-        run: python scripts/check_clients.py --require-all
+        run: python scripts/check_clients.py --require-all --report "${{ runner.temp }}/compatibility.json"
+      - name: Save compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compatibility-installed
+          path: ${{ runner.temp }}/compatibility.json
+          if-no-files-found: warn
+          retention-days: 30
       - name: Replay compatibility cases
         run: python -m unittest -v tests.test_compatibility tests.test_codex_mcp tests.test_codex_footer tests.test_diagnostics tests.test_state_abi
 
@@ -59,7 +67,15 @@ jobs:
           Split-Path -Parent $binary | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           Join-Path $env:ProgramFiles 'Git/bin' | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: Verify the managed Git Bash launcher and real Codex footer in ConPTY
-        run: python scripts/check_terminal.py codex
+        run: python scripts/check_terminal.py codex --report "${{ runner.temp }}/compatibility.json"
+      - name: Save compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compatibility-windows-codex
+          path: ${{ runner.temp }}/compatibility.json
+          if-no-files-found: warn
+          retention-days: 30
 
   public-terminals:
     if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'terminal'
@@ -90,4 +106,12 @@ jobs:
             echo "$root/node_modules/.bin" >> "$GITHUB_PATH"
           fi
       - name: Exercise terminal against a loopback Messages endpoint
-        run: python scripts/check_terminal.py ${{ matrix.client }}
+        run: python scripts/check_terminal.py ${{ matrix.client }} --report "${{ runner.temp }}/compatibility.json"
+      - name: Save compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compatibility-terminal-${{ matrix.client }}
+          path: ${{ runner.temp }}/compatibility.json
+          if-no-files-found: warn
+          retention-days: 30

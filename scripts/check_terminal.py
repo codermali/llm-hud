@@ -23,6 +23,9 @@ from pathlib import Path
 import pyte
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from client_report import capture  # noqa: E402
 
 
 def require(condition, message):
@@ -238,10 +241,15 @@ def check_codex(home: Path, cwd: Path, env: dict[str, str], exe: str):
         "-p",
         "hudtest",
     ]
+    preferences = Path(env["LLM_HUD_STATE_DIR"]) / "config.json"
+    preferences.write_text(
+        '{"providers":{"codex":{"header":["model","provider","cwd"],"show_effort":false}}}',
+        encoding="utf-8",
+    )
     with Terminal(argv, cwd, env) as ui:
         ui.wait(
-            "LLM HUD in the Codex footer",
-            lambda s: "Codex · gpt-5.4" in s and "hud-smoke" in s,
+            "custom LLM HUD in the Codex footer",
+            lambda s: "gpt-5.4 · Codex" in s and "hud-smoke" in s,
         )
     print("Real Codex TUI displayed the MCP footer.")
     run(bash, launcher.as_posix(), "codex-footer", "native")
@@ -329,6 +337,12 @@ def check_claude(home, cwd, env, exe):
             print("Claude Code called the installed renderer before the first turn.")
             seen = []
             for turn in (1, 2):
+                if turn == 2:
+                    preferences = Path(env["LLM_HUD_STATE_DIR"]) / "config.json"
+                    preferences.write_text(
+                        '{"providers":{"claude":{"density":"text","header":["provider"]}}}',
+                        encoding="utf-8",
+                    )
                 gateway.turn = turn
                 _submit(ui, f"Local display test {turn}")
                 current = ui.wait(
@@ -343,8 +357,9 @@ def check_claude(home, cwd, env, exe):
                 require(
                     turn in gateway.streams, "expected a loopback streaming request"
                 )
-                value = re.search(r"ctx\s+[█░]+\s+\d+% left", current)
-                require(value, "missing context bar")
+                pattern = r"ctx\s+[█░]+\s+\d+% left" if turn == 1 else r"ctx \d+% left"
+                value = re.search(pattern, current)
+                require(value, "unexpected context display density")
                 seen.append(value.group())
                 print(
                     "Claude local turn",
@@ -414,7 +429,17 @@ def check_kimi(home, cwd, env, exe):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("provider", choices=("codex", "claude", "kimi"))
+    parser.add_argument(
+        "--report", type=Path, help="write a sanitized compatibility JSON report"
+    )
     args = parser.parse_args()
+    with capture(args.report, "terminal", [args.provider]) as report:
+        with report.check(args.provider, "terminal"):
+            run_terminal(args, report)
+        report.finish(args.provider)
+
+
+def run_terminal(args, report):
     exe = shutil.which(args.provider)
     require(exe, f"{args.provider} was not found on PATH")
     if os.name == "nt":
@@ -427,7 +452,19 @@ def main():
         cwd.mkdir()
         env = environment(home, args.provider, exe)
         Path(env["CODEX_HOME"]).mkdir()
-        subprocess.run([exe, "--version"], cwd=cwd, env=env, check=True, timeout=30)
+        version = subprocess.run(
+            [exe, "--version"],
+            cwd=cwd,
+            env=env,
+            check=True,
+            timeout=30,
+            capture_output=True,
+        )
+        banner = (version.stdout.strip() or version.stderr.strip()).decode(
+            "utf-8", "replace"
+        )
+        report.version(args.provider, banner.splitlines()[0] if banner else None)
+        print(args.provider, report.results[args.provider]["version"] or "unknown")
         {"codex": check_codex, "claude": check_claude, "kimi": check_kimi}[
             args.provider
         ](home, cwd, env, exe)

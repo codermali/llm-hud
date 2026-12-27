@@ -77,6 +77,9 @@ jobs:
         run: >-
           python -m unittest -v
           tests.test_agy
+          tests.test_appearance
+          tests.test_client_report
+          tests.test_dry_run
           tests.test_claude
           tests.test_cli.InstallCommandTests
           tests.test_cli.ProviderRegistryTests

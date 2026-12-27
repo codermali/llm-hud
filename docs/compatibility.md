@@ -37,6 +37,23 @@ llm-hud doctor --quota --provider agy
 
 `[ok]` 表示对应检查通过，`[skip]` 表示客户端缺少可选检查命令，`[fail]` 表示检查失败。实际失败、指定的客户端不存在或没有可执行的诊断会返回非零。普通 `doctor` 仍允许未安装且没有恢复记录的客户端。
 
+### 机器可读诊断
+
+当前开发分支支持 `doctor --json`。可与 `--provider`、`--live` 和 `--quota` 组合。诊断范围与同参数的文本模式一致。显示配置也会校验，样本回放独立使用默认样式。
+
+```bash
+python3 -B bin/llm-hud doctor --json
+python3 -B bin/llm-hud doctor --provider codex --live --json
+```
+
+标准输出为单个 JSON 对象。字段 `schema` 当前为 1，`llm_hud_version` 为程序版本，`live` 和 `quota` 反映实际启用的检查模式。`healthy` 给出整体结论，`issues` 记录全局问题，如 `invalid_display_config`、`no_live_target` 或 `no_quota_target`。
+
+`providers` 数组的每项包含 `id`、`integration`、`available`、`configured`、`version`、`minimum_version`、`healthy`、`issues` 和 `checks`。无法识别的版本为 `null`。客户端问题分为 `missing_cli`、`not_configured`、`version_probe_failed`、`version_too_old` 和 `check_failed`。各检查以 `id` 和 `status` 记录，取值为 `ok`、`skip` 或 `fail`。未执行检查时数组为空。判定客户端是否存在请读取 `available`，未指定目标时缺少未配置的客户端仍可通过。
+
+成功返回 0，健康检查失败返回 1。`--quota` 指定不支持的客户端时返回 2 并报告 `unsupported_quota`。命令行语法错误由参数解析器单独处理。JSON 省略本机路径、配置原文、客户端原始输出和额度数值。排查细节可在本机去掉 `--json` 再运行。
+
+自动检查会生成[按版本保存的兼容性报告](../CONTRIBUTING.md#兼容性报告)，其中安装与终端检查分别记录。
+
 ## Claude Code
 
 安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。若有旧命令，最多等待 5 秒并显示其输出，再显示本项目的 HUD。解除集成时恢复原值。
