@@ -8,9 +8,16 @@
 
 本次修复集中在配置恢复、诊断和显示，五种客户端的接入方式未变。见[升级说明](installation.md#从-200-升级)、[恢复状态字段](#201-的恢复状态)和[回归用例记录](reviews/2026-12-29-v2.0.0-fixes.md)。
 
-- 在 macOS ARM64 隔离目录中核对从 2.0.0 升级的设置、外观偏好、Codex 原生和图形底栏独立记录。Kiro 另覆盖新增个人开关后重装，再用 1.3.0 撤回的路径。
-- [跨平台工作流](https://github.com/codermali/llm-hud/actions/workflows/test.yml)增加 Windows 原生 `cmd.exe` 委托进程树测试。各平台只运行与测试机架构匹配的程序。
-- 客户端交互检查与额度样本分开。`--live` 不代表订阅额度已核实，也不能证明当前用户的会话已选择图形底栏。
+2026-12-29 发布的 [v2.0.1](https://github.com/codermali/llm-hud/releases/tag/v2.0.1) 对应提交 [1ebbf1e](https://github.com/codermali/llm-hud/commit/1ebbf1e97fd0c92de1875648d260e240bec47e9d)。[三平台测试](https://github.com/codermali/llm-hud/actions/runs/52468076468)、[四组客户端检查](https://github.com/codermali/llm-hud/actions/runs/52468096167)和[正式包安装与恢复](https://github.com/codermali/llm-hud/actions/runs/52470590036)全部通过。
+
+| 环境 | 验证结果 |
+| --- | --- |
+| macOS ARM64 | 五客户端的配置、诊断、重装和恢复均通过。托管环境使用 Claude Code 2.1.352、Codex 0.180.0、Antigravity 1.6.5、Kiro 3.14.0 和 Kimi 2.11.1。本机另测 Claude Code 2.1.358 和 Antigravity 1.6.4 |
+| Linux AMD64 | Claude Code 2.1.358 与 Kimi 2.11.1 的真实终端连接回环测试服务，完成本机模拟对话及底栏检查 |
+| Windows AMD64 | Codex 0.180.0 在 ConPTY 中切换图形与原生底栏并恢复。Go 测试包含不依赖 Bash 的 `cmd.exe` 委托子进程清理，用就绪标记确认子进程已启动 |
+| 线上发行文件 | 从公开下载入口复核全部九个文件，与本地构建逐字节一致。macOS 上验证全新安装、从 2.0.0 和 1.3.0 升级、预览、诊断、损坏下载拒绝和撤回。Kiro 记录修复后可由 1.3.0 还原，并保留个人开关 |
+
+另三个架构的二进制已完成构建和校验，未在对应系统逐个运行。Kiro 跨版本回退场景使用临时配置和替身命令。未使用真实订阅额度作验证，`--live` 也不能证明当前用户的会话已选择图形底栏。
 
 ### LLM HUD 2.0.0
 
