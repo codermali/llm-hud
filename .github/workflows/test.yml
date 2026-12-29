@@ -4,13 +4,48 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  workflow_dispatch:
   workflow_call:
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Identify documentation-only changes
+        id: scope
+        if: >-
+          github.event_name == 'pull_request' ||
+          (github.event_name == 'push' && github.ref_type == 'branch' &&
+           !github.event.created && !github.event.forced)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Compare the whole push or the PR merge result. A missing base keeps all tests.
+          if git merge-base --is-ancestor "$BASE" HEAD &&
+             git diff --quiet --no-renames --ignore-submodules=none "$BASE" HEAD -- . \
+               ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' ':(exclude,glob)docs/**/*.md'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check documentation without building the CLI
+        if: steps.scope.outputs.docs_only == 'true'
+        run: python3 -B -m unittest -v tests.test_documentation scripts.test_upgrade.Upgrade.test_download_examples_fail_closed
+
   native:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    # A documentation push must not cancel a pending code check.
+    concurrency:
+      group: ${{ github.workflow }}-native-${{ matrix.os }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref_type != 'tag' }}
     strategy:
       fail-fast: false
       matrix:
@@ -21,6 +56,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: "1.26.12"
@@ -45,9 +82,16 @@ jobs:
         run: python -B scripts/test_upgrade.py -v
 
   legacy-contracts:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    concurrency:
+      group: ${{ github.workflow }}-legacy-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref_type != 'tag' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: "3.9"

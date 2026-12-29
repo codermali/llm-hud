@@ -60,6 +60,14 @@ Codex 的原生设置、MCP 服务和前台 watch 独立。安装器只管理 `t
 
 更新兼容性表前，核对报告里的提交、版本、系统及实际通过的检查。不同分发渠道的版本可能不同。分开记录真实界面、配置读回、样本回放和账号验证。作业未获取运行器就被取消时，先查注释，再重试受影响作业，不据此判定客户端不兼容。
 
+## 仓库与持续集成
+
+GitLab `origin` 是主仓库，通过推送镜像同步到 GitHub。该项目关闭 GitLab CI/CD 和 Auto DevOps，测试和发布统一由 GitHub Actions 执行。推送后按提交 SHA 核对镜像和检查结果，GitLab 接收推送时还没有 GitHub 的测试结果。
+
+- [test](https://github.com/codermali/llm-hud/actions/workflows/test.yml) 检查分支推送和拉取请求。仅改动根目录的 `README.md`、`CONTRIBUTING.md` 或 `docs/` 下的 Markdown 时，在 Linux 检查版本链接、相对链接的目标文件及下载失败处理。混合改动、新建分支、强制推送或无法确定差异时运行完整测试。
+- 完整测试覆盖 Linux、macOS、Windows、Go 竞态检测、旧版回归和升级恢复。同一分支或拉取请求的新一轮完整测试会取消旧的同类作业。纯文档更新不会取消之前的代码测试。
+- [Client compatibility](https://github.com/codermali/llm-hud/actions/workflows/clients.yml) 按上节的计划独立运行。[release](https://github.com/codermali/llm-hud/actions/workflows/release.yml) 收到 `v*` 标签时始终复用完整测试，通过后才构建和发布。
+
 ## 发布前检查
 
 2.x 的版本号唯一来源是 `cmd/llm-hud/VERSION`。构建工作流固定使用 Go 1.26.12，更新工具链时同步核对测试、兼容检查和发布工作流。保留历史 fixture 中的版本。
@@ -69,7 +77,7 @@ Codex 的原生设置、MCP 服务和前台 watch 独立。安装器只管理 `t
 3. 执行 `sh scripts/build_release.sh`，在 `build/release/v<版本>/` 检查六个原生程序、`install.sh`、`NOTICE.txt` 和 `SHA256SUMS`。用 `sh scripts/smoke_release.sh <发行目录>` 测试本地安装、预览、重装和恢复。
 4. 将版本号和对应发布文档合并为一个独立提交。再次确认工作树干净，`HEAD` 正是准备打标签的提交。
 5. 把 main 只推送到 GitLab `origin`，确认 GitLab main 到达目标提交。
-6. 等待 GitLab 的 push mirror 把 main 同步到 GitHub，并确认该提交的 GitHub test workflow 全绿。
+6. 等待镜像把 main 同步到 GitHub，并确认目标提交的完整测试全部通过。如果该提交只运行了文档检查，在 GitHub Actions 中手动运行 `test`，核对运行的 SHA 与目标提交一致。
 7. 创建与代码版本完全一致、精确指向该提交的 annotated tag，例如 `vX.Y.Z`，只推送到 GitLab：
 
    ```bash

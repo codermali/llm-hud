@@ -47,6 +47,14 @@ tests/                   1.x 回归测试和兼容性报告测试
 
 ## 测试范围
 
+只改根目录的 `README.md`、`CONTRIBUTING.md` 或 `docs/` 下的 Markdown 时，可以在 POSIX 环境中复现 [GitHub Actions 文档检查](docs/maintainers.md#仓库与持续集成)。检查使用 Python 3.9+，不需要构建程序或访问网络。
+
+```bash
+python3 -B -m unittest -v tests.test_documentation scripts.test_upgrade.Upgrade.test_download_examples_fail_closed
+```
+
+完整测试与发行包验证命令如下。
+
 ```bash
 go test ./internal/hud ./internal/integration
 go test ./cmd/llm-hud ./internal/store ./internal/values
