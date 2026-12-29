@@ -15,6 +15,14 @@ import (
 
 var simplePath = regexp.MustCompile(`^[a-zA-Z0-9_./:@%+=,-]+$`)
 
+// Match the POSIX shell quoting used by the 1.x Python launcher (shlex.quote).
+func quotePath(path string) string {
+	if simplePath.MatchString(path) {
+		return path
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'"'"'`) + "'"
+}
+
 func renderCommand(id string) (string, error) {
 	path := Launcher()
 	if path == "" || strings.ContainsAny(path, "\r\n\x00") {
@@ -26,10 +34,7 @@ func renderCommand(id string) (string, error) {
 		}
 		path = `call "` + path + `"`
 	} else {
-		path = filepath.ToSlash(path)
-		if !simplePath.MatchString(path) {
-			path = "'" + strings.ReplaceAll(path, "'", `'"'"'`) + "'"
-		}
+		path = quotePath(filepath.ToSlash(path))
 	}
 	return path + " render " + id, nil
 }

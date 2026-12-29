@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/codermali/llm-hud/v2/internal/integration"
 	"github.com/codermali/llm-hud/v2/internal/store"
 	"github.com/codermali/llm-hud/v2/internal/values"
 )
@@ -24,23 +25,17 @@ func managedExecutable(old store.File, root string) bool {
 	}
 	// Only replace an old Python launcher if its ownership record and stable
 	// entry point agree. Leave the old immutable runtimes available for rollback.
-	if !bytes.HasPrefix(old.Data, []byte("#!/bin/sh\n# llm-hud-managed-launcher-v1\nexec ")) {
-		return false
-	}
 	marker, e := store.Read(filepath.Join(root, ".llm-hud-launcher-state.json"), true)
 	if e != nil || !marker.Exists {
 		return false
 	}
 	m, e := values.Decode(marker.Data)
-	if e != nil || m["launcher_path"] != old.Target {
+	schema, _ := values.Int(m["schema"])
+	if e != nil || schema != 1 || m["launcher_path"] != old.Target {
 		return false
 	}
 	expected, e := store.Target(filepath.Join(root, "bin", "llm-hud"))
-	if e != nil {
-		return false
-	}
-	quoted := strings.ReplaceAll(expected, "'", `'"'"'`)
-	return strings.HasSuffix(string(old.Data), expected+" \"$@\"\n") || strings.HasSuffix(string(old.Data), "'"+quoted+"' \"$@\"\n")
+	return e == nil && integration.IsLegacyLauncher(old.Data, expected)
 }
 
 // Deploy from a separate, already verified artifact. A failed executable

@@ -105,6 +105,19 @@ class Upgrade(unittest.TestCase):
         self.invoke(self.launcher, "uninstall")
         self.check_original()
 
+    def test_edited_v1_launcher_is_preserved(self):
+        self.invoke("sh", V1 / "install.sh")
+        before = self.snapshot()
+        wrapper = self.launcher.read_text()
+        edited = wrapper.replace(" -I -B ", " -X dev -I -B ")
+        self.assertNotEqual(edited, wrapper)
+        self.launcher.write_text(edited)
+        self.env["LLM_HUD_LOCAL_BINARY"] = str(ROOT / "build/llm-hud")
+        self.invoke("sh", ROOT / "install.sh", "--binary-only", code=1)
+        self.assertEqual(self.launcher.read_text(), edited)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.home / ".local/share/llm-hud/go-backups").exists())
+
     def test_go_records_are_readable_by_v1(self):
         self.install_go()
         self.invoke(self.launcher, "codex-footer", "enable")
