@@ -58,9 +58,9 @@ sh scripts/build_release.sh
 sh scripts/smoke_release.sh "build/release/v$(cat cmd/llm-hud/VERSION)"
 ```
 
-旧版兼容检查使用 Python 3.9 或更高版本。`scripts/test_upgrade.py` 要求先构建 2.x 二进制文件。脚本在 POSIX 上用替身命令验证历史记录读写、Kiro 重装后回退、程序权限、安装参数、文档中的下载失败处理和卸载。用已发布的 2.x 文件做升级检查是额外的发行验证。Go 单测直接覆盖 2.x，Python 的旧版单测数量不代表新版的覆盖率。验证旧版代码和辅助脚本可运行 `ruff check --config legacy/v1/pyproject.toml legacy/v1/src tests scripts`。
+旧版兼容检查使用 Python 3.9 或更高版本。`scripts/test_upgrade.py` 要求先构建 2.x 二进制文件。脚本在 POSIX 上用替身命令验证历史记录读写、Kiro 重装后回退、用户改过的 1.x 启动器、程序权限、安装参数、文档中的下载失败处理和卸载。用已发布的 2.x 文件做升级检查是额外的发行验证。Go 单测直接覆盖 2.x，Python 的旧版单测数量不代表新版的覆盖率。验证旧版代码和辅助脚本可运行 `ruff check --config legacy/v1/pyproject.toml legacy/v1/src tests scripts`。
 
-对比不同版本时，请用[跨包覆盖率统计命令](docs/verification.md#复测方法)生成可比较的报告。2.0.1 的[覆盖率和验证范围](docs/verification.md#如何理解覆盖率)包含分包结果、分母和未覆盖语句数。
+对比不同版本时，请用[跨包覆盖率统计命令](docs/verification.md#复测方法)生成可比较的报告。2.0.2 的[覆盖率和验证范围](docs/verification.md#如何理解覆盖率)包含分包结果、分母和未覆盖语句数。
 
 `python3 scripts/bench_render.py /path/to/llm-hud --provider all --runs 30` 分别检查 Claude 和 Antigravity 的真实启动器输出，报告预热后中位数和 P95。脚本使用独立状态目录并清除外观文件覆盖，避免本机偏好或已有委托命令影响测量。可用 `--max-p95-ms` 指定同环境下的回归阈值。结果受可执行文件版本、硬件、文件系统和缓存影响，记录这些条件后再比较；不要从总耗时反推出启动、解析或渲染中某一步的耗时。
 

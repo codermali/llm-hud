@@ -4,6 +4,14 @@
 
 ## 支持范围
 
+### LLM HUD 2.0.2
+
+本版沿用五种客户端的接入方式。升级时会检查旧版 Shell 启动器的完整命令，详见[升级指南](installation.md#从-201-升级)和[启动器保护](recovery.md#升级时拒绝覆盖启动器)。
+
+在 macOS ARM64 上使用临时配置检查 Claude Code 2.1.358、Codex 0.180.0、Antigravity 1.6.4、Kiro 3.14.0 和 Kimi 2.11.1。五种客户端均通过配置、诊断和恢复检查。Claude 使用已初始化的临时配置，和 Kimi 分别通过本机回环服务验证终端显示。Codex 终端完成图形底栏切换、原生底栏切回和配置恢复。
+
+[本机复查](verification.md#202-本机复查)列出了旧版升级、失败回滚和离线额度用例。终端检查和离线回放不需要登录，无法据此判断不同套餐的余额。
+
 ### LLM HUD 2.0.1
 
 本次修复集中在配置恢复、诊断和显示，五种客户端的接入方式未变。见[升级说明](installation.md#从-200-升级)、[恢复状态字段](#201-的恢复状态)、[回归用例记录](reviews/2026-12-29-v2.0.0-fixes.md)和[测试覆盖率](verification.md#如何理解覆盖率)。
@@ -73,7 +81,7 @@ llm-hud doctor --quota --provider agy
 
 `[ok]` 表示对应检查通过，`[skip]` 表示客户端缺少可选检查命令，`[fail]` 表示检查失败。探测失败、指定的客户端不存在，或显式要求的实时检查没有可用目标时，会返回非零。全局 `doctor` 会检查所有检测到的客户端。未安装、未配置且没有恢复记录的客户端通常不影响结果。只接入一个工具时用 `--provider` 限定检查范围。
 
-**版本差异**　2.0.0 可能把帮助命令执行失败误报为 `skip`。脚本若依赖某个检查，请确认其 `status` 为 `ok`。2.0.1 仅在帮助命令正常返回且缺少对应能力时报告 `skip`，探测失败、空响应或超限会报告 `fail`。
+**版本差异**　2.0.0 可能把帮助命令执行失败误报为 `skip`。脚本若依赖某个检查，请确认其 `status` 为 `ok`。从 2.0.1 起，仅在帮助命令正常返回且缺少对应能力时报告 `skip`，探测失败、空响应或超限会报告 `fail`。
 
 ### 机器可读诊断
 
@@ -86,7 +94,7 @@ llm-hud doctor --provider codex --live --json
 
 标准输出为单个 JSON 对象。字段 `schema` 当前为 1，`llm_hud_version` 为程序版本，`live` 和 `quota` 表示请求的检查模式。要确认某项检查是否执行，请看对应客户端的 `checks`。`healthy` 给出整体结论，`issues` 记录全局问题，如 `invalid_display_config`、`no_live_target` 或 `no_quota_target`。
 
-`providers` 数组的每项包含 `id`、`integration`、`available`、`configured`、`version`、`minimum_version`、`healthy`、`issues` 和 `checks`。无法识别的版本为 `null`。常见问题码包括 `missing_cli`、`not_configured`、`version_probe_failed`、`version_too_old` 和 `check_failed`。2.0.1 另有配置与恢复问题码，见下文。各检查以 `id` 和 `status` 记录，取值为 `ok`、`skip` 或 `fail`。未执行检查时数组为空。判定客户端是否存在请读取 `available`，未指定目标时缺少未配置的客户端仍可通过。
+`providers` 数组的每项包含 `id`、`integration`、`available`、`configured`、`version`、`minimum_version`、`healthy`、`issues` 和 `checks`。无法识别的版本为 `null`。常见问题码包括 `missing_cli`、`not_configured`、`version_probe_failed`、`version_too_old` 和 `check_failed`。2.0.1 起另有配置与恢复问题码，见下文。各检查以 `id` 和 `status` 记录，取值为 `ok`、`skip` 或 `fail`。未执行检查时数组为空。判定客户端是否存在请读取 `available`，未指定目标时缺少未配置的客户端仍可通过。
 
 成功返回 0，健康检查失败返回 1。`--quota` 指定不支持的客户端时返回 2 并报告 `unsupported_quota`。命令行语法错误由参数解析器单独处理。JSON 省略本机路径、配置原文、客户端原始输出和额度数值。排查细节可在本机去掉 `--json` 再运行。
 
@@ -133,7 +141,7 @@ llm-hud doctor --provider codex --live --json
 
 ## Claude Code
 
-安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。符合委托条件的原有命令使用 5 秒执行预算。成功时先显示其输出，再显示本项目的 HUD。2.0.1 将委托脚本视为一次性命令，结束时会清理它启动的同组子进程。请将需要长期运行的任务与底栏脚本分开。解除集成时恢复原值。
+安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。符合委托条件的原有命令使用 5 秒执行预算。成功时先显示其输出，再显示本项目的 HUD。从 2.0.1 起，HUD 将委托脚本视为一次性命令，结束时会清理它启动的同组子进程。请将需要长期运行的任务与底栏脚本分开。解除集成时恢复原值。
 
 - 仅在已信任的工作区内执行命令。首轮响应前上下文百分比可能为空，此时隐藏 `ctx`。默认按 `COLUMNS` 减去四列及用户额外边距安排内容。从 2.0.0 起优先保留数值、方向和观测时长，空间不足时缩短或移除进度条。
 - [Claude 状态栏字段](https://code.claude.com/docs/en/statusline#available-data)中，Pro、Max、Ultra 可以分别返回 5 小时或 7 天用量。配置支出上限的网关可以返回 `spend_limit`。HUD 将支出显示为 `spend` 已用百分比，超额时保留超过 100% 的读数，条形图最多填满。
@@ -204,13 +212,13 @@ llm-hud watch codex --once --no-color
 
 ### 同一额度为什么显示不同
 
-先核实栏目含义。原生底栏显示剩余比例，图形底栏与独立面板显示已用比例。MCP 只读取当前线程快照中的默认组，`watch` 按账号读取多组。2.0.1 对同名的组显示额外标识，并在窄屏时优先留出组名空间。
+先核实栏目含义。原生底栏显示剩余比例，图形底栏与独立面板显示已用比例。MCP 只读取当前线程快照中的默认组，`watch` 按账号读取多组。从 2.0.1 起，HUD 对同名的组显示额外标识，并在窄屏时优先留出组名空间。
 
 对超出正常范围的输入，两条解析路径仍有差别。向 300 分钟窗口传入合成的 120% 已用时，MCP 保留 120%，`watch` 显示 100%，两者的图形条都只填满。该结果来自[边界测试](../internal/hud/hud_test.go)，不能推断真实账号会返回超额读数。
 
 ## Antigravity CLI
 
-配置 `~/.gemini/antigravity-cli/settings.json` 中的 `statusLine`。CLI 可在保存时省略默认字段，诊断与卸载会识别等价形式。接管期间保留有效的正数 padding，使用自定义状态栏替换默认栏，旧的 `stack_with_default` 在解除时恢复。已启用的旧命令有 3.5 秒委托预算。2.0.1 在委托结束后重新判断过期。倒计时为零或等待期间已到重置点时，会隐藏上一窗口的百分比或次数。若只想使用内置指标，解除接管后可在 [Usage Indicators](https://antigravity.google/docs/settings/) 中设置。
+配置 `~/.gemini/antigravity-cli/settings.json` 中的 `statusLine`。CLI 可在保存时省略默认字段，诊断与卸载会识别等价形式。接管期间保留有效的正数 padding，使用自定义状态栏替换默认栏，旧的 `stack_with_default` 在解除时恢复。已启用的旧命令有 3.5 秒委托预算。从 2.0.1 起，HUD 在委托结束后重新判断过期。倒计时为零或等待期间已到重置点时，会隐藏上一窗口的百分比或次数。若只想使用内置指标，解除接管后可在 [Usage Indicators](https://antigravity.google/docs/settings/) 中设置。
 
 [状态栏输入](https://antigravity.google/docs/cli/statusline/)中，Gemini 与第三方模型常用 `gemini-*` 和 `3p-*`。5h 与周窗口分别判断。模型专属窗口优先，同一周期若明确停用、缺值或归属冲突就隐藏。缺少某一周期时可以使用所属大组的共享窗口。比例换算成已用百分比，纯计数显示剩余次数，零次仍会显示。可用 [`agy usage`](https://antigravity.google/docs/cli/commands/usage/) 交叉检查。
 

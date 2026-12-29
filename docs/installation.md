@@ -2,18 +2,18 @@
 
 [快速开始](../README.md) · [恢复与排查](recovery.md)
 
-## 使用 2.0.1 发行文件
+## 使用 2.0.2 发行文件
 
 **升级前**请先核对[2.0.0 的升级步骤](#从-200-升级)或 [1.3 的升级步骤](#从-13-升级)。脚本和自动化环境要提供可用的绝对主目录。
 
-[GitHub Release](https://github.com/codermali/llm-hud/releases/tag/v2.0.1) 提供六个可执行文件、`install.sh`、`SHA256SUMS` 和 `NOTICE.txt`。安装脚本会选择平台、校验文件并检查版本。只希望配置一个客户端时，以下命令可直接接入 Codex。
+[GitHub Release](https://github.com/codermali/llm-hud/releases/tag/v2.0.2) 提供六个可执行文件、`install.sh`、`SHA256SUMS` 和 `NOTICE.txt`。安装脚本会选择平台、校验文件并检查版本。只希望配置一个客户端时，以下命令可直接接入 Codex。
 
 ```bash
 (
   set -eu
   work=$(mktemp -d)
   trap 'rm -f "$work/install.sh"; rmdir "$work"' EXIT
-  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.1/install.sh -o "$work/install.sh"
+  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.2/install.sh -o "$work/install.sh"
   sh "$work/install.sh" --provider codex
 )
 ```
@@ -22,13 +22,13 @@
 
 | 系统 | Intel 或 AMD 64 位 | ARM64 |
 | --- | --- | --- |
-| macOS | [darwin-amd64](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-darwin-amd64) | [darwin-arm64](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-darwin-arm64) |
-| Linux、WSL | [linux-amd64](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-linux-amd64) | [linux-arm64](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-linux-arm64) |
-| Windows | [windows-amd64.exe](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-windows-amd64.exe) | [windows-arm64.exe](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-windows-arm64.exe) |
+| macOS | [darwin-amd64](https://github.com/codermali/llm-hud/releases/download/v2.0.2/llm-hud-darwin-amd64) | [darwin-arm64](https://github.com/codermali/llm-hud/releases/download/v2.0.2/llm-hud-darwin-arm64) |
+| Linux、WSL | [linux-amd64](https://github.com/codermali/llm-hud/releases/download/v2.0.2/llm-hud-linux-amd64) | [linux-arm64](https://github.com/codermali/llm-hud/releases/download/v2.0.2/llm-hud-linux-arm64) |
+| Windows | [windows-amd64.exe](https://github.com/codermali/llm-hud/releases/download/v2.0.2/llm-hud-windows-amd64.exe) | [windows-arm64.exe](https://github.com/codermali/llm-hud/releases/download/v2.0.2/llm-hud-windows-arm64.exe) |
 
 ### macOS 和 Linux 手工安装
 
-例如在 Apple 芯片 Mac 的下载目录中，下载上表对应的程序和[校验清单](https://github.com/codermali/llm-hud/releases/download/v2.0.1/SHA256SUMS)，仅校验本次下载的文件。Linux 可将 `shasum -a 256` 替换为 `sha256sum`。
+例如在 Apple 芯片 Mac 的下载目录中，下载上表对应的程序和[校验清单](https://github.com/codermali/llm-hud/releases/download/v2.0.2/SHA256SUMS)，仅校验本次下载的文件。Linux 可将 `shasum -a 256` 替换为 `sha256sum`。
 
 ```bash
 file=llm-hud-darwin-arm64
@@ -39,7 +39,7 @@ awk -v name="$file" '$2 == name' SHA256SUMS | shasum -a 256 -c - &&
 
 ### Windows PowerShell
 
-下载对应架构的程序和同一版本的 [SHA256SUMS](https://github.com/codermali/llm-hud/releases/download/v2.0.1/SHA256SUMS)，在两者所在的目录中执行。ARM64 设备需替换第一行的文件名。Go 版可直接在 PowerShell 中安装和使用。
+下载对应架构的程序和同一版本的 [SHA256SUMS](https://github.com/codermali/llm-hud/releases/download/v2.0.2/SHA256SUMS)，在两者所在的目录中执行。ARM64 设备需替换第一行的文件名。Go 版可直接在 PowerShell 中安装和使用。
 
 ```powershell
 $file = "llm-hud-windows-amd64.exe"
@@ -57,18 +57,23 @@ if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
 
 请先确认下载成功再运行安装器。若把下载直接通过管道交给 Shell，某些环境会把下载失败当成安装成功。
 
-## 从 2.0.0 升级
+## 从 2.0.1 升级
+
+2.0.2 沿用 2.0.1 的配置、显示偏好和恢复格式。
 
 1. 保留客户端配置、`~/.config/llm-hud` 和原有目录覆盖变量。Windows 请先关闭正在调用旧程序的客户端。
-2. 按[首页操作](../README.md#先预览再接入)使用 `--binary-only`，或对已校验的 2.0.1 程序执行 `self-install`。这一步部署程序并备份被替换的旧文件，不接管新客户端。
-3. 查看安装位置的程序版本。默认路径运行 `"$HOME/.local/bin/llm-hud" --version`，Windows PowerShell 运行 `& "$HOME\.local\bin\llm-hud.exe" --version`，应输出 `llm-hud 2.0.1`。若直接执行 `llm-hud --version` 的结果不同，请先[排查旧入口](recovery.md#备份缺失或升级后仍是旧版)。使用 `llm-hud doctor --provider codex` 检查目标，按需替换客户端名。路径未变时无需重复启用 Codex 底栏。重开客户端以加载新版。
-4. 若需修复 2.0.0 写出的 Kiro 记录，先用 `llm-hud install --provider kiro --dry-run` 核对，再按[恢复指南](recovery.md#kiro-回退)重装该项。只更新程序不会主动重写记录。
-5. 如需回退，请先保存当前配置与记录，关闭客户端，再将安装时打印的旧文件备份恢复到原程序路径。若当前存在未完成的事务，请优先用相同版本和路径处理。
+2. 按[首页操作](../README.md#先预览再接入)使用 `--binary-only`，或对已校验的 2.0.2 程序执行 `self-install`。这一步部署程序并备份被替换的旧文件，不接管新客户端。
+3. 查看安装位置的程序版本。默认路径运行 `"$HOME/.local/bin/llm-hud" --version`，Windows PowerShell 运行 `& "$HOME\.local\bin\llm-hud.exe" --version`，应输出 `llm-hud 2.0.2`。若直接执行 `llm-hud --version` 的结果不同，请先[排查旧入口](recovery.md#备份缺失或升级后仍是旧版)。使用 `llm-hud doctor --provider codex` 检查目标，按需替换客户端名。路径未变时无需重复启用 Codex 底栏。重开客户端以加载新版。
+4. 如需回退，请先保存当前配置与记录，关闭客户端，再将安装时打印的旧文件备份恢复到原程序路径。若当前存在未完成的事务，请优先用相同版本和路径处理。
+
+## 从 2.0.0 升级
+
+可以直接[按上述步骤升级到 2.0.2](#从-201-升级)。若需修复 2.0.0 写出的 Kiro 记录，先用 `llm-hud install --provider kiro --dry-run` 核对，再按[恢复指南](recovery.md#kiro-回退)重装该项。只更新程序不会主动重写记录。
 
 ## 从 1.3 升级
 
 1. 先保留原有配置、`~/.config/llm-hud` 和旧运行时，继续使用原来的安装和配置路径。在 Windows 上如用过托管的 Codex MCP 底栏，先用旧版执行 `llm-hud codex-footer restore`，再关闭客户端。手工注册的服务需要自行核对命令路径。
-2. 安装新程序。可以按[首页步骤](../README.md#先预览再接入)使用 `--binary-only`，或运行校验后的程序并传入 `self-install`。替换已有托管文件前会保存备份。Windows 的新文件名为 `llm-hud.exe`，原有的同名无扩展名脚本可能仍在，请用明确的 `.exe` 路径检查版本。
+2. 安装新程序。可以按[首页步骤](../README.md#先预览再接入)使用 `--binary-only`，或运行校验后的程序并传入 `self-install`。替换已有托管文件前会保存备份。2.0.2 会检查 1.x 启动器的归属记录和完整命令。若曾添加解释器参数或换过脚本，先阅读[如何保留自定义启动器](recovery.md#升级时拒绝覆盖启动器)。Windows 的新文件名为 `llm-hud.exe`，原有的同名无扩展名脚本可能仍在，请用明确的 `.exe` 路径检查版本。
 3. 用新程序执行 `llm-hud --version` 和 `llm-hud install --dry-run`。对需要更新路径的客户端分别执行 `llm-hud install --provider <名称>`，避免接入其他工具。旧版 Python 直接启动命令、从仓库配置的命令和 Windows 的脚本路径都应重点核对。
 4. 用 `llm-hud doctor --provider <名称>` 检查结果。需要图形底栏时运行 `llm-hud codex-footer enable`，重新启动 Codex 并通过 `/statusline` 核实。
 5. 若 Kiro 在初装时没有对应的界面设置，之后添加过 `time` 等个人开关并用 2.0.0 重装，旧版可能拒绝读取记录。请先参考[Kiro 回退说明](recovery.md#kiro-回退)。
@@ -99,7 +104,7 @@ if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
 - **配置客户端**时，使用绝对的 `HOME` 或 `LLM_HUD_HOME`。若不依赖主目录，需显式指定绝对的 `LLM_HUD_STATE_DIR` 和所选客户端配置路径。`LLM_HUD_HOME` 不会改变程序的部署位置。
 - **查看外观**时，`preview --config` 支持相对路径。环境变量 `LLM_HUD_CONFIG`、`LLM_HUD_STATE_DIR` 和上表的程序目录应使用绝对路径。
 
-2.0.0 直接运行 CLI 时，如果缺少主目录，可能误写当前工作目录。2.0.1 在无法推导绝对路径时会拒绝修改，基础渲染仍可工作。
+2.0.0 直接运行 CLI 时，如果缺少主目录，可能误写当前工作目录。从 2.0.1 起，在无法推导绝对路径时会拒绝修改，基础渲染仍可工作。
 
 ## 客户端配置路径
 

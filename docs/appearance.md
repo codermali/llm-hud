@@ -47,7 +47,7 @@ Opus high · Claude
 
 要长期使用，先确认实际启动器支持 `preview`，再把需要的字段合并进 `~/.config/llm-hud/config.json`。文件不存在时可自行创建。设置 `LLM_HUD_STATE_DIR` 后，默认读该目录下的 `config.json`。
 
-查找顺序为本次预览的 `--config`、非空的 `LLM_HUD_CONFIG`、[状态目录](installation.md)下的 `config.json`。只有默认文件可以缺省。2.0.1 要求 `LLM_HUD_CONFIG` 能解析为绝对路径。仅命令行 `preview --config` 可直接指定相对路径。确认客户端启动的子进程也能读到该变量。
+查找顺序为本次预览的 `--config`、非空的 `LLM_HUD_CONFIG`、[状态目录](installation.md)下的 `config.json`。只有默认文件可以缺省。从 2.0.1 起要求 `LLM_HUD_CONFIG` 能解析为绝对路径。仅命令行 `preview --config` 可直接指定相对路径。确认客户端启动的子进程也能读到该变量。
 
 每次渲染、MCP 资源读取或 `watch` 刷新都会重新读取文件。仅修改外观无需重装。要恢复默认样式，可取消路径覆盖并将默认文件改名备份。普通卸载保留外观文件。编辑时请避开同一目录下的 `providers/` 恢复记录。
 
@@ -67,7 +67,7 @@ Opus high · Claude
 | `colors` | 见下文 | 覆盖标题强调色和用量颜色 |
 | `providers` | `{}` | 仅支持 `claude`、`agy` 和 `codex`。按字段覆盖全局设置，颜色按名称合并，数组整组替换 |
 
-标题或指标可单独设为 `[]`，两者不能同时为空。预览目标 `codex-watch` 与图形底栏共用 `providers.codex`，不能写成 `providers.codex-watch`。独立面板的 `model` 位置用于额度组名称，2.0.1 在多组时即使没有选中 `model`，也会保留组名。重名时附加组标识，空间不足时用短标签帮助区分。从 2.0.0 起，窄屏下可能省略组名，建议将 `model` 放在 `cwd` 之前。
+标题或指标可单独设为 `[]`，两者不能同时为空。预览目标 `codex-watch` 与图形底栏共用 `providers.codex`，不能写成 `providers.codex-watch`。独立面板的 `model` 位置用于额度组名称，从 2.0.1 起，多组时即使没有选中 `model`，也会保留组名。重名时附加组标识，空间不足时用短标签帮助区分。使用 2.0.0 时，窄屏下可能省略组名，建议将 `model` 放在 `cwd` 之前。
 
 配置不会补造客户端未提供的数据。当前无任何选中字段可显示时通常用 `--` 占位。隐藏字段只影响 LLM HUD 的显示，无法限制客户端提供的数据或其他状态栏脚本。
 
