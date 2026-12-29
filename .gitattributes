@@ -1,22 +1,8 @@
-# Runtime payloads are digested byte-for-byte and the managed text readers
-# run in CRT text mode on Windows; keep every checkout LF so source installs
-# hash identically on all platforms.
+# Stable line endings also keep the legacy upgrade fixtures byte-identical.
 * text=auto eol=lf
 
-# Release installation archives need only the runtime sources and bootstrap
-# files. Keep repository-only development material out of `git archive` while
-# retaining it in normal checkouts.
-/.gitattributes export-ignore
+# Include install.sh, documentation and build scripts in source archives.
+/.claude export-ignore
 /.github export-ignore
 /.gitignore export-ignore
-/CONTRIBUTING.md export-ignore
-/MANIFEST.in export-ignore
-/docs export-ignore
-/install.sh export-ignore
-/scripts/bench_render.py export-ignore
-/scripts/check_clients.py export-ignore
-/scripts/check_terminal.py export-ignore
-/scripts/client_report.py export-ignore
-/scripts/terminal_gateway.py export-ignore
-/scripts/verify_distribution.py export-ignore
-/tests export-ignore
+/.gitattributes export-ignore

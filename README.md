@@ -4,33 +4,58 @@
 
 ```text
 Claude · Opus high · ~/projects/example
-ctx  ████████░░   82% left    5h   ██░░░░░░░░   24% used    7d   ████░░░░░░   41% used
+ctx ████████░░ 82% left  5h ██░░░░░░░░ 24% used  7d ████░░░░░░ 41% used
 ```
 
 `ctx` 表示上下文**剩余**比例。图形额度条表示**已用**比例。Codex 原生底栏的额度显示**剩余**比例。仅展示客户端提供的数据，各工具之间不共享额度。
 
+[下载 2.0.0](https://github.com/codermali/llm-hud/releases/tag/v2.0.0) · [版本说明](docs/releases/2.0.0.md) · [从 1.3 升级](docs/installation.md#从-13-升级) · [文档目录](docs/README.md)
+
 ## 快速开始
 
-需要 Python 3.9+，并且 PATH 中至少有一个支持的客户端。无需 pip 或虚拟环境。支持 macOS、Linux、WSL 和原生 Windows。Windows 请安装 Git for Windows，并在 Git Bash 中安装和管理。WSL 下两个程序应安装在同一侧。
+**2.0.0 使用 Go 编写。** 发行文件可直接运行，无需安装 Go、Python 或 pip。提供 macOS、Linux 和 Windows 的 AMD64、ARM64 版本。WSL 使用 Linux 版，和目标客户端装在同一侧。
 
-安装最新 GitHub Release 并检查结果。
+### 先预览，再接入
+
+在 macOS、Linux、WSL 或 Windows Git Bash 中，以下命令只部署程序并展示合成样例。不会改动客户端设置。
 
 ```bash
-curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install.sh | sh
-~/.local/bin/llm-hud doctor
+curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh | sh -s -- --binary-only
+"$HOME/.local/bin/llm-hud" --version
+"$HOME/.local/bin/llm-hud" preview --columns 88
 ```
 
-安装器会配置**所有检测到的客户端**，保存受管字段原值。随后重新打开目标 CLI。将 `~/.local/bin` 加入 PATH 后可直接运行 `llm-hud`。
+Windows 从 1.x 升级时请先阅读[底栏迁移步骤](docs/installation.md#从-13-升级)。使用 PowerShell 的用户可[直接安装原生程序](docs/installation.md#windows-powershell)。
 
-需要恢复所有客户端的原有设置时，执行 `llm-hud uninstall`。此操作会保留程序本身。**发生冲突请先保留备份**，按[恢复指南](docs/recovery.md)处理。
+以 Codex 为例，先核对将要改动的字段，再应用并检查结果。随后重新打开 Codex。
 
-> 升级到 [1.3.0](https://github.com/codermali/llm-hud/releases/tag/v1.3.0) 可直接重跑安装命令。图形底栏仍需主动启用。从 1.1.0 起，`--forget` 必须明确指定 `--provider`，请检查相关自动化脚本。普通卸载用法不变。开发者也可[从源码安装](docs/installation.md#从源码验证当前分支)。
+```bash
+"$HOME/.local/bin/llm-hud" install --provider codex --dry-run
+"$HOME/.local/bin/llm-hud" install --provider codex
+"$HOME/.local/bin/llm-hud" doctor --provider codex
+```
+
+将 `~/.local/bin` 加入 PATH 后可直接使用 `llm-hud`。把 `codex` 换成 `claude`、`agy` 或 `kiro` 即可指定其他客户端。显式指定客户端会写入其配置，即使尚未安装该 CLI。Claude 和 Antigravity 可能继续调用旧状态栏命令并传入相同的会话数据，预览会注明是否串联。
+
+### 一次配置所有检测到的客户端
+
+如果希望在安装时自动接入所有检测到的受管客户端，使用下面的命令。安装器会备份受管字段的原值。Kimi 只做检测。
+
+```bash
+curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh | sh
+```
+
+程序已安装时，只需执行 `llm-hud install`。从源码构建见[开发指南](CONTRIBUTING.md#开发环境)。
+
+### 恢复原设置
+
+用过 `codex-footer enable` 或 `codex-footer native` 时，先执行 `llm-hud codex-footer restore`。然后运行 `llm-hud uninstall` 恢复普通安装改动，程序和外观文件会保留。手工注册的 MCP 服务需要单独移除。发生冲突时请保留备份，按[恢复指南](docs/recovery.md)处理。
 
 ## 客户端支持
 
 | 客户端 | 默认行为 | 可用信息 |
 | --- | --- | --- |
-| Claude Code | 配置 `statusLine` 命令 | 模型与推理强度、目录、上下文、5 小时与 7 天额度、网关支出比例、观测年龄 |
+| Claude Code | 配置 `statusLine` 命令 | 模型与推理强度、目录、上下文、5 小时与 7 天额度、网关支出比例、本机观测时长 |
 | Codex CLI | 配置原生 `tui.status_line` | 模型、目录、上下文与可用额度。可选会话内图形底栏和独立额度面板 |
 | Antigravity CLI（`agy`） | 配置 `statusLine` 命令 | 模型与推理强度、目录、上下文、当前模型的比例或计数额度 |
 | Kiro CLI（`kiro-cli`） | 开启原生用量字段 | 套餐用量、剩余 Credits 和会话 Credits |
@@ -42,7 +67,7 @@ curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install
 
 ## 预览和诊断
 
-从 1.3.0 起，可以先查看受管配置的变更、用样本预览 HUD，或导出脱敏的诊断结果。
+预览外观、检查所有可用客户端的配置计划或导出脱敏诊断。
 
 ```bash
 llm-hud install --dry-run
@@ -63,31 +88,33 @@ llm-hud doctor --json
 | 重新配置已检测工具 | `llm-hud install` |
 | 只配置 Claude | `llm-hud install --provider claude` |
 | 只恢复 Codex 原生字段 | `llm-hud uninstall --provider codex` |
-| 恢复全部受管配置 | `llm-hud uninstall` |
+| 恢复 Codex 图形底栏切换前的选择 | `llm-hud codex-footer restore` |
+| 撤销普通安装写入的客户端设置 | `llm-hud uninstall` |
 | 按需读取 Codex 额度 | `llm-hud watch codex --once --no-color` |
 | 查看帮助或版本 | `llm-hud --help`、`llm-hud --version` |
 
-`install.sh` 负责安装或升级运行时，再配置客户端。`llm-hud install` 只重新配置。显式指定 `--provider claude`、`codex`、`agy` 或 `kiro` 时，即使 CLI 尚未安装也会写入对应配置。Kimi 始终只检测。升级到最新 Release 可重新运行快速开始的安装命令。
+只接入部分客户端时，建议给 `doctor` 加上对应的 `--provider`。不带参数的全局检查也会报告已安装但尚未接入的工具。
 
 ## Codex 的两种可选图形显示
 
-- **会话内**　使用 `llm-hud codex-footer enable` 启用，`llm-hud codex-footer native` 切回原生，`llm-hud codex-footer restore` 恢复原选择。切换后重启 Codex。支持 MCP 状态栏的 Codex 可直接显示当前线程的上下文和默认额度组。仍使用 1.1.0 时，需手动注册并在 `/statusline` 选择 **LLM HUD**。[启用与移除步骤](docs/compatibility.md#可选的会话内图形底栏)
+- **会话内**　使用 `llm-hud codex-footer enable` 启用，`llm-hud codex-footer native` 切回原生，`llm-hud codex-footer restore` 恢复原选择。切换后重启 Codex。支持 MCP 状态栏的 Codex 可直接显示当前线程的上下文和默认额度组。[启用与移除步骤](docs/compatibility.md#可选的会话内图形底栏)
 - **独立终端**　运行 `llm-hud watch codex`，由本地 Codex App Server 读取当前账号的额度组。默认每 30 秒刷新，可用 `--interval 10` 调整，按 Ctrl-C 退出。多个额度组会分块显示。
 
 ## 配置与恢复
 
-默认运行时、启动器与恢复记录分别位于 `~/.local/share/llm-hud`、`~/.local/bin/llm-hud` 与 `~/.config/llm-hud`。Claude 和 Antigravity 已有的状态栏命令可能会收到同一份会话输入并继续执行。普通安装不会注册或修改 MCP 服务。
+默认程序位于 `~/.local/bin/llm-hud`，恢复记录位于 `~/.config/llm-hud/providers`，被替换的旧程序会保存在 `~/.local/share/llm-hud/go-backups`。普通安装不会注册或修改 MCP 服务。
 
+- [调整字段、顺序、密度和颜色](docs/appearance.md)
 - [配置路径、客户端差异及限制](docs/compatibility.md)
 - [冲突排查、恢复与完整移除](docs/recovery.md)
 - [指定版本、源码安装与环境变量](docs/installation.md)
 
 ## 开发与维护
 
-项目遵循语义化版本。开发环境及测试见 [CONTRIBUTING.md](CONTRIBUTING.md)，升级合同和发布流程见[维护者文档](docs/maintainers.md)。提交 [Issue](https://github.com/codermali/llm-hud/issues) 时请附系统、Python 和各 CLI 版本，以及 `llm-hud doctor --json` 输出。
+项目遵循语义化版本。开发环境及测试见 [CONTRIBUTING.md](CONTRIBUTING.md)，升级合同和发布流程见[维护者文档](docs/maintainers.md)。提交 [Issue](https://github.com/codermali/llm-hud/issues) 时请附系统、架构、LLM HUD 和各 CLI 版本，以及 `llm-hud doctor --json` 输出。
 
 > 本项目完全由大模型开发。代码、测试与文档由 Anthropic Claude、OpenAI Codex 和 Google Antigravity（Gemini）共同编写，人类维护者负责提出需求、审查结果与发布决策。
 
 ## 许可证
 
-本项目使用 [MIT License](LICENSE)。为兼容 Python 3.9 和 3.10，源码内置了同为 MIT 许可的 Tomli 2.2.1；其许可证位于 [`src/llm_hud/_vendor/tomli/LICENSE`](src/llm_hud/_vendor/tomli/LICENSE)。
+本项目使用 [MIT License](LICENSE)。Go 发行目录包含 `NOTICE.txt`。旧版 Python 代码保留在 [legacy/v1](legacy/v1)，用于跨版本回归测试，其中包含 [Tomli 许可证](legacy/v1/src/llm_hud/_vendor/tomli/LICENSE)。

@@ -14,7 +14,6 @@ import re
 import select
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from contextlib import contextmanager
@@ -23,9 +22,8 @@ from pathlib import Path
 import pyte
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
 
-from client_report import capture  # noqa: E402
+from client_report import BINARY, capture  # noqa: E402
 
 
 def require(condition, message):
@@ -210,26 +208,27 @@ def check_codex(home: Path, cwd: Path, env: dict[str, str], exe: str):
     )
     bash = shutil.which("bash", path=env["PATH"])
     require(bash, "Git Bash or Bash is required")
-    launcher = home / ".local/bin/llm-hud"
+    launcher = home / ".local/bin" / BINARY.name
 
     def run(*args):
         subprocess.run(
             args, cwd=ROOT, env=env, check=True, timeout=90, stdin=subprocess.DEVNULL
         )
 
+    env["LLM_HUD_LOCAL_BINARY"] = str(BINARY)
     run(bash, "./install.sh")
     require(launcher.is_file(), "missing managed launcher")
     before = loads(config.read_text(encoding="utf-8"))
-    run(bash, launcher.as_posix(), "codex-footer", "enable")
+    run(str(launcher), "codex-footer", "enable")
     selected = loads(config.read_text(encoding="utf-8"))
     registration = selected["mcp_servers"]["llm-hud"]
     if os.name == "nt":
         require(
-            Path(registration["command"]).name.lower() == "bash.exe",
-            "native Windows registration must use Git Bash",
+            Path(registration["command"]).name.lower() == "llm-hud.exe",
+            "native Windows registration must use the Go executable",
         )
     require(registration["args"][-2:] == ["mcp", "codex"], "unexpected MCP command")
-    run(bash, launcher.as_posix(), "doctor", "--live", "--provider", "codex")
+    run(str(launcher), "doctor", "--live", "--provider", "codex")
     # A new, empty Windows folder otherwise opens the first-run sandbox setup
     # dialog. Both sessions only need to display the footer.
     argv = [
@@ -252,7 +251,7 @@ def check_codex(home: Path, cwd: Path, env: dict[str, str], exe: str):
             lambda s: "gpt-5.4 · Codex" in s and "hud-smoke" in s,
         )
     print("Real Codex TUI displayed the MCP footer.")
-    run(bash, launcher.as_posix(), "codex-footer", "native")
+    run(str(launcher), "codex-footer", "native")
     native = loads(config.read_text(encoding="utf-8"))
     require(
         "llm-hud" not in native.get("mcp_servers", {}), "managed server left behind"
@@ -262,14 +261,14 @@ def check_codex(home: Path, cwd: Path, env: dict[str, str], exe: str):
             "native Codex context",
             lambda s: "Context 100% left" in s and "hud-smoke" in s,
         )
-    run(bash, launcher.as_posix(), "codex-footer", "restore")
+    run(str(launcher), "codex-footer", "restore")
     restored = loads(config.read_text(encoding="utf-8"))
     require(
         restored["tui"]["status_line"] == before["tui"]["status_line"],
         "native fields changed",
     )
     require("status_line_provider" not in restored["tui"], "selection not restored")
-    run(bash, launcher.as_posix(), "uninstall", "--provider", "codex")
+    run(str(launcher), "uninstall", "--provider", "codex")
     require(
         loads(config.read_text(encoding="utf-8"))["tui"]["status_line"]
         == ["current-dir"],
@@ -286,7 +285,7 @@ def _submit(ui, text):
 
 def hud(cwd, env, *args):
     subprocess.run(
-        [sys.executable, "-I", "-B", str(ROOT / "bin/llm-hud"), *args],
+        [str(BINARY), *args],
         env=env,
         cwd=cwd,
         check=True,
@@ -295,11 +294,27 @@ def hud(cwd, env, *args):
     )
 
 
-def check_claude(home, cwd, env, exe):
+def check_claude(home, cwd, env, exe, initialized_version=None):
     from terminal_gateway import Gateway
 
     hud(cwd, env, "install", "--provider", "claude")
     hud(cwd, env, "doctor", "--live", "--provider", "claude")
+    prompts = [
+        ("Choose the text style", "\r"),
+        ("Detected a custom API key", "\x1b[A\r"),
+        ("Security notes", "\r"),
+        ("Trust this folder?", "\x1b[B\r"),
+    ]
+    if initialized_version:
+        # Simulate a returning user in the temporary HOME. Directory trust and
+        # confirmation of the synthetic loopback key still happen in the TUI.
+        profile = Path(env["CLAUDE_CONFIG_DIR"]) / ".claude.json"
+        profile.write_text(json.dumps({
+            "theme": "dark",
+            "hasCompletedOnboarding": True,
+            "lastOnboardingVersion": initialized_version,
+        }), encoding="utf-8")
+        prompts = [prompts[3], prompts[1]]
     with Gateway() as gateway:
         env.update(
             ANTHROPIC_BASE_URL=gateway.url, ANTHROPIC_API_KEY="local-llm-hud-only"
@@ -315,12 +330,7 @@ def check_claude(home, cwd, env, exe):
         ]
         with Terminal(argv, cwd, env, cols=88) as ui:
             gateway.start()
-            for prompt, reply in [
-                ("Choose the text style", "\r"),
-                ("Detected a custom API key", "\x1b[A\r"),
-                ("Security notes", "\r"),
-                ("Trust this folder?", "\x1b[B\r"),
-            ]:
+            for prompt, reply in prompts:
                 current = ui.wait(prompt, lambda text, prompt=prompt: prompt in text)
                 if prompt.startswith("Trust"):
                     require(
@@ -432,7 +442,13 @@ def main():
     parser.add_argument(
         "--report", type=Path, help="write a sanitized compatibility JSON report"
     )
+    parser.add_argument(
+        "--initialized-claude", action="store_true",
+        help="test a returning Claude user in an isolated temporary profile",
+    )
     args = parser.parse_args()
+    if args.initialized_claude and args.provider != "claude":
+        parser.error("--initialized-claude only applies to claude")
     with capture(args.report, "terminal", [args.provider]) as report:
         with report.check(args.provider, "terminal"):
             run_terminal(args, report)
@@ -465,6 +481,12 @@ def run_terminal(args, report):
         )
         report.version(args.provider, banner.splitlines()[0] if banner else None)
         print(args.provider, report.results[args.provider]["version"] or "unknown")
+        if args.initialized_claude:
+            with report.check("claude", "initialized_profile"):
+                version = report.results["claude"]["version"]
+                require(version, "Claude version unavailable")
+                check_claude(home, cwd, env, exe, version)
+            return
         {"codex": check_codex, "claude": check_claude, "kimi": check_kimi}[
             args.provider
         ](home, cwd, env, exe)

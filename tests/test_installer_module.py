@@ -41,7 +41,7 @@ from tests.support import (
 )
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / "legacy/v1"
 
 
 def owned_root(path: Path) -> None:

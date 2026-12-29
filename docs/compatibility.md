@@ -1,18 +1,39 @@
 # 客户端兼容性
 
-[安装与使用](../README.md) · [恢复与排查](recovery.md) · [开发检查](../CONTRIBUTING.md)
+[安装与使用](../README.md) · [配置路径](installation.md#客户端配置路径) · [外观与预览](appearance.md) · [恢复与排查](recovery.md) · [开发检查](../CONTRIBUTING.md)
 
 ## 支持范围
 
-最近复查于 2026-12-27。主测试环境为 macOS arm64，另在 Linux 上验证公开客户端，在原生 Windows 上验证 Codex。最低版本依据功能首次出现的记录，实测版本仅代表当次覆盖。Codex MCP 底栏、Antigravity 计数额度和 Claude 网关支出从 LLM HUD 1.1.0 开始支持。
+### LLM HUD 2.0.0
+
+2026-12-29 在 macOS arm64 的临时用户目录验证。五个客户端均通过配置预览、诊断、重装和恢复检查。表中的版本是本次实测版本，功能起点另见历史记录。
+
+| 客户端 | 实测版本 | 通过的检查 | 范围限制 |
+| --- | --- | --- | --- |
+| Claude Code | 2.1.358 | 真实终端两轮本机流式响应，切换到文字模式，上下文从 94% 变为 64% | 使用模拟已完成首次引导的配置。全新引导的网络检查遇到 HTTP 403。订阅额度用样本回放 |
+| Codex CLI | 0.180.0 | 严格配置校验、App Server 接口结构、MCP 图形底栏、切回原生及恢复 | 没有发起模型对话，多组额度用样本验证 |
+| Antigravity CLI | 1.6.4 | 真实客户端版本探测、配置、样本渲染与恢复 | 模型切换和次数额度用样本验证 |
+| Kiro CLI | 3.14.0 | 客户端读回 tui、lite 两套界面的六个用量开关 | 未逐套餐核对 Credits |
+| Kimi Code CLI | 2.11.1 | 真实终端内置工具栏、本机模拟对话、`/status`、`/usage`、配置保留 | 未查询真实套餐余额 |
+
+本机还用 1.3.0 正式发行包验证了升级、保留五份恢复记录和外观设置，以及卸载时恢复原配置。不同操作系统的构建与安装测试见[发布工作流](https://github.com/codermali/llm-hud/actions/workflows/release.yml)。
+
+<details>
+<summary>1.3.0 历史记录和各客户端功能起点</summary>
+
+下表保留 2026-12-27 的实测基线，发布版本为 [LLM HUD 1.3.0](https://github.com/codermali/llm-hud/releases/tag/v1.3.0)。功能起点与实测版本分开记录。部分客户端只记录已验证的版本，不能据此推定最低要求。Codex MCP 底栏、Antigravity 计数额度和 Claude 网关支出从 LLM HUD 1.1.0 开始支持。
 
 | 客户端 | 功能起点 | 验证版本 | 验证内容与边界 |
 | --- | --- | --- | --- |
-| Claude Code | 自定义命令 1.0.71，额度 2.1.80，终端宽度 2.1.153，网关支出 2.1.251 | 2.1.358 | 公开客户端在真实终端完成两轮本机流式对话，状态栏随响应更新。订阅额度只做样本回放 |
-| Codex CLI | [原生字段 0.99.0](https://github.com/openai/codex/releases/tag/rust-v0.99.0)，watch 曾验证 0.153.2，MCP 使用 0.180.0 验证 | 0.180.0 | macOS 实测账号周额度。Windows ConPTY 验证图形和原生底栏切换、配置恢复。多组、过期和双窗口采用回放 |
+| Claude Code | [自定义命令 1.0.71，额度 2.1.80，终端宽度 2.1.153，网关支出 2.1.251](https://code.claude.com/docs/en/changelog) | 2.1.352、2.1.358 | Homebrew 版 2.1.352 验证配置和渲染回放。2.1.358 验证真实终端两轮本机流式响应及会话内切换显示密度。订阅额度只做样本回放 |
+| Codex CLI | [原生底栏配置 0.99.0](https://github.com/openai/codex/releases/tag/rust-v0.99.0)，watch 曾验证 0.153.2，MCP 使用 0.180.0 验证 | 0.180.0 | macOS 实测账号周额度。macOS 和 Windows ConPTY 验证图形底栏自定义标题、切回原生和配置恢复。多组、过期和双窗口采用回放 |
 | Antigravity CLI | 早期验证 1.5.29 | 1.6.4 | 启动界面与账号用量命令分别验证，模型切换和计数额度使用样本 |
 | Kiro CLI | [会话 Credits 3.1.0](https://kiro.dev/changelog/cli/3-1/) | 3.14.0 | 客户端读回两套界面的六个开关，TUI 实测可见套餐用量和剩余 Credits。未逐套餐验证 |
-| Kimi Code CLI | 内置工具栏，无额外要求 | 2.11.0、2.11.1 | 验证内置工具栏、临时工作区对话、`/status`、`/usage` 和配置保留。未查询真实套餐余额 |
+| Kimi Code CLI | 内置工具栏，无额外要求 | 2.11.0、2.11.1 | Homebrew 版 2.11.0 验证工具栏配置。2.11.1 验证内置工具栏、临时工作区对话、`/status`、`/usage` 和配置保留。未查询真实套餐余额 |
+
+[1.3.0 客户端检查记录](https://github.com/codermali/llm-hud/actions/runs/52119599723)中的四项作业均已通过。macOS 使用 Homebrew 安装五个客户端，Linux 对 Claude Code、Kimi 的公开 npm 版本运行终端测试，Windows 使用指定版本的 Codex。表中还包括本机 macOS arm64 上的实测和离线样本。
+
+</details>
 
 运行 `llm-hud doctor` 可检查命令、版本、用户配置和恢复记录。若能识别版本号，会检查 Claude、Codex 和 Kiro 的基础版本门槛。它不会登录、发起模型请求、读取额度、启动 MCP，或推断当前会话的最终配置。安装客户端后应重新打开会话。
 
@@ -20,9 +41,9 @@
 
 公开版 Claude Code 和 Kimi Code 可以使用[终端测试](../CONTRIBUTING.md#不登录也能验证的真实终端)直接验证。测试运行真实客户端和本地 HUD，由专用的本机服务返回合成的流式响应。Claude 的上下文百分比由客户端根据测试响应计算并交给状态栏。订阅账号的 5 小时、7 天窗口由服务端与登录方式决定，离线样本只能验算这些窗口的呈现。
 
-## 本机诊断（1.2.0 起）
+## 本机诊断
 
-使用 `llm-hud --version` 确认版本为 1.2.0 或更高。在仓库根目录可用 `python3 bin/llm-hud` 代替 `llm-hud`。
+使用 `llm-hud --version` 确认实际调用的程序。在仓库根目录可用 `./bin/llm-hud` 代替 `llm-hud`。
 
 ```bash
 llm-hud doctor --provider kiro
@@ -33,7 +54,7 @@ llm-hud doctor --quota --provider agy
 
 `--live` 对已配置、版本检查通过的客户端做额外验证。它检查 Codex 在当前目录能否载入配置，回放本次调用版本的 MCP 资源请求和 Claude、Antigravity 的 88 列渲染样本，读取 Kiro 的实际开关，并调用受支持的 Kimi 工具栏配置验证命令。回放使用临时状态目录，不运行已有委托命令，不更改 MCP 注册。样本通过只能证明渲染器能处理输入，实际可见字段仍取决于会话、账号和客户端。
 
-只有显式添加 `--quota` 才会额外通过 Codex App Server 和 `agy usage --json` 查询账号，可能访问网络。它包含 `--live`，只报告可读取的窗口数量，不打印余额、账号或原始响应。两种检查均不发起模型对话。
+只有显式添加 `--quota` 才会额外通过 Codex App Server 或 `agy usage --json` 查询账号，可能访问网络。它包含 `--live`。文本模式报告可读取的窗口数量，JSON 模式只记录该检查的状态。两种模式均不打印余额、账号或原始响应，也不发起模型对话。
 
 `[ok]` 表示对应检查通过，`[skip]` 表示客户端缺少可选检查命令，`[fail]` 表示检查失败。实际失败、指定的客户端不存在或没有可执行的诊断会返回非零。普通 `doctor` 仍允许未安装且没有恢复记录的客户端。
 
@@ -46,19 +67,19 @@ llm-hud doctor --json
 llm-hud doctor --provider codex --live --json
 ```
 
-标准输出为单个 JSON 对象。字段 `schema` 当前为 1，`llm_hud_version` 为程序版本，`live` 和 `quota` 反映实际启用的检查模式。`healthy` 给出整体结论，`issues` 记录全局问题，如 `invalid_display_config`、`no_live_target` 或 `no_quota_target`。
+标准输出为单个 JSON 对象。字段 `schema` 当前为 1，`llm_hud_version` 为程序版本，`live` 和 `quota` 表示请求的检查模式。要确认某项检查是否执行，请看对应客户端的 `checks`。`healthy` 给出整体结论，`issues` 记录全局问题，如 `invalid_display_config`、`no_live_target` 或 `no_quota_target`。
 
 `providers` 数组的每项包含 `id`、`integration`、`available`、`configured`、`version`、`minimum_version`、`healthy`、`issues` 和 `checks`。无法识别的版本为 `null`。客户端问题分为 `missing_cli`、`not_configured`、`version_probe_failed`、`version_too_old` 和 `check_failed`。各检查以 `id` 和 `status` 记录，取值为 `ok`、`skip` 或 `fail`。未执行检查时数组为空。判定客户端是否存在请读取 `available`，未指定目标时缺少未配置的客户端仍可通过。
 
 成功返回 0，健康检查失败返回 1。`--quota` 指定不支持的客户端时返回 2 并报告 `unsupported_quota`。命令行语法错误由参数解析器单独处理。JSON 省略本机路径、配置原文、客户端原始输出和额度数值。排查细节可在本机去掉 `--json` 再运行。
 
-自动检查会生成[按版本保存的兼容性报告](../CONTRIBUTING.md#兼容性报告)，其中安装与终端检查分别记录。
+`integration` 描述基础接入方式。Codex 的值为 `native`，即使选中了 MCP 图形底栏也不变。查看实际用户级选择请运行 `llm-hud codex-footer status`。2.0.0 的 Codex 项增加 `user_selection`（用户配置的选择）、`native_configured`（原生字段与记录匹配）、`recovery`（可用的恢复记录类别）和 `session_verified`。本机样本回放不核实当前会话，最后一项为 `false`。自动检查会生成[兼容性报告](../CONTRIBUTING.md#兼容性报告)，分别记录安装与终端测试结果。
 
 ## Claude Code
 
 安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。若有旧命令，最多等待 5 秒并显示其输出，再显示本项目的 HUD。解除集成时恢复原值。
 
-- 仅在已信任的工作区内执行命令。首轮响应前上下文百分比可能为空，此时隐藏 `ctx`。默认按 `COLUMNS` 减去四列及用户额外边距安排内容。从 1.2.0 起，三组指标放不下时会先收紧间距，再等比例缩短图形条，优先保留百分比与已用或剩余方向。
+- 仅在已信任的工作区内执行命令。首轮响应前上下文百分比可能为空，此时隐藏 `ctx`。默认按 `COLUMNS` 减去四列及用户额外边距安排内容。2.0.0 优先保留数值、方向和观测时长，空间不足时缩短或移除进度条。
 - [Claude 状态栏字段](https://code.claude.com/docs/en/statusline#available-data)中，Pro、Max、Ultra 可以分别返回 5 小时或 7 天用量。配置支出上限的网关可以返回 `spend_limit`。HUD 将支出显示为 `spend` 已用百分比，超额时保留超过 100% 的读数，条形图最多填满。
 - 刷新计时器只触发重绘。缓存记录本机最近见过的“百分比与重置时间”组合，每个窗口最多六组，最长保留七天。相同组合持续两分钟后变暗，`·8m` 表示本机约八分钟前见过该值。多会话、相同读数、缓存轮换或丢失都可能影响年龄。上下文不计龄。
 - 若上游直接移除过期窗口，该窗口随之消失。若仍提供旧窗口，HUD 隐去失效的数字，空间允许时标注 `↻ pending`。脚本不自行查询账号。可用 [`/usage`](https://code.claude.com/docs/en/commands) 核对。
@@ -78,9 +99,9 @@ status_line = ["model-with-reasoning", "current-dir", "five-hour-limit", "weekly
 
 ### 可选的会话内图形底栏
 
-#### 一条命令切换（1.2.0 起）
+#### 一条命令切换
 
-1.1.0 用户可使用后面的手动步骤。每次切换后重启 Codex。
+以下命令按需选择，每次切换后重启 Codex。
 
 ```bash
 llm-hud codex-footer status    # 查看用户级选择和恢复记录
@@ -91,9 +112,9 @@ llm-hud codex-footer restore   # 恢复第一次切换前的选择
 
 切换只改用户基础配置。它保留原生字段列表，支持此前选择其他 MCP 底栏的用户。已存在且完全匹配的手动注册会复用并保留，同名不同配置会拒绝覆盖。状态保存在 `providers/codex-footer.json`。若手动修改了受管字段，请先检查差异。普通安装、卸载和 `--forget` 只处理原生字段的恢复记录。彻底移除程序前，请先执行 `codex-footer restore`。
 
-在源码目录执行 `python3 bin/llm-hud codex-footer enable` 会绑定到本次使用的源码启动器，移动源码前请先恢复。需要 Codex 能通过严格配置检查。恢复操作无需安装 Codex。不同 profile 可能覆盖基础选择，请在目标会话运行 `/statusline` 确认。
+在源码目录执行 `./bin/llm-hud codex-footer enable` 会绑定到 `build/` 中的可执行文件，移动源码前请先恢复。`enable` 和 `native` 会让 Codex 用临时配置检查底栏协议支持。`status` 和 `restore` 无需安装 Codex。不同 profile 可能覆盖基础选择，请在目标会话运行 `/statusline` 确认。
 
-#### 手动注册（1.1.0 起）
+#### 手动注册
 
 需要支持 [MCP 状态栏协议](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/skills/src/assets/samples/create-statusline/references/statusline.d.ts)的 Codex。先用 `llm-hud mcp --help` 检查当前安装。若 `/statusline` 中没有提供方选择器，继续使用原生底栏或下方的前台面板即可。
 
@@ -103,10 +124,10 @@ llm-hud codex-footer restore   # 恢复第一次切换前的选择
    codex mcp add llm-hud -- "$HOME/.local/bin/llm-hud" mcp codex
    ```
 
-   自定义安装请替换为启动器的绝对路径。原生 Windows 在 Git Bash 中可通过 Bash 启动托管脚本，需确保 Codex 能找到 Git Bash。已在 GitHub 托管 Windows 环境用真实 Codex 0.180.0 验证受管启动器、MCP 底栏显示和切回原生的流程，未使用订阅账号。
+   自定义安装请替换为程序的绝对路径。Go 版在 Windows 上可以直接从 PowerShell 注册。
 
-   ```bash
-   codex mcp add llm-hud -- "$(cygpath -m "$(command -v bash)")" "$(cygpath -m "$HOME/.local/bin/llm-hud")" mcp codex
+   ```powershell
+   codex mcp add llm-hud -- "$HOME\.local\bin\llm-hud.exe" mcp codex
    ```
 
 2. 重新打开 Codex，新建会话，执行 `/statusline`，进入 **Choose a status line provider** 并选择 **LLM HUD**。若使用 profile，请在同一 profile 下完成选择和恢复。

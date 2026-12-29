@@ -7,6 +7,6 @@ import sys
 # subprocesses. Tests for custom settings provide their own temporary paths.
 os.environ.pop("LLM_HUD_CONFIG", None)
 
-SOURCE = Path(__file__).resolve().parents[1] / "src"
+SOURCE = Path(__file__).resolve().parents[1] / "legacy/v1" / "src"
 if str(SOURCE) not in sys.path:
     sys.path.insert(0, str(SOURCE))

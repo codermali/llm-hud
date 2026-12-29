@@ -14,7 +14,7 @@ from llm_hud._version import __version__
 from llm_hud.runtime import read_activation, validate_runtime
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / "legacy/v1"
 INSTALLER = ROOT / "install.sh"
 RELEASE_TAG_PLACEHOLDER = "__LLM_HUD_RELEASE_TAG__"
 MARKER = ".llm-hud-install-root"

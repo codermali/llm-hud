@@ -345,7 +345,7 @@ class ManagedPayloadBytesTests(unittest.TestCase):
         # platforms while payload files never contain either byte. Keep this
         # invariant enforced instead of changing digest semantics, which
         # would break validation of already-installed runtimes.
-        repo_root = Path(__file__).resolve().parent.parent
+        repo_root = Path(__file__).resolve().parent.parent / "legacy/v1"
         payload_files = [
             repo_root / "bin" / "llm-hud",
             repo_root / "scripts" / "llm-hud-dispatcher",

@@ -25,7 +25,7 @@ from llm_hud.runtime import (
 from tests.support import activate, finalize_runtime
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / "legacy/v1"
 DISPATCHER_SOURCE = ROOT / "scripts" / "llm-hud-dispatcher"
 CONTROL_SOURCE = ROOT / "scripts" / "runtime_control.py"
 

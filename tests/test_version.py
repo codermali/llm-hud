@@ -11,7 +11,7 @@ from llm_hud._version import __version__ as source_version
 from llm_hud.cli import build_parser
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / "legacy/v1"
 
 
 class VersionMetadataTests(unittest.TestCase):

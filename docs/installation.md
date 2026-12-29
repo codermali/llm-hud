@@ -2,59 +2,107 @@
 
 [快速开始](../README.md) · [恢复与排查](recovery.md)
 
-将下方的 `vX.Y.Z` 换成要安装的 Release 标签。
+## 使用 2.0.0 发行文件
+
+[GitHub Release](https://github.com/codermali/llm-hud/releases/tag/v2.0.0) 提供六个可执行文件、`install.sh`、`SHA256SUMS` 和 `NOTICE.txt`。安装脚本会选择平台、校验文件并检查版本。只希望配置一个客户端时，以下命令可直接接入 Codex。
 
 ```bash
-curl -fsSL https://github.com/codermali/llm-hud/releases/download/vX.Y.Z/install.sh | sh
+curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh | sh -s -- --provider codex
 ```
 
-也可以在本地源码目录中执行安装脚本。
+把最后的 `--provider codex` 换成 `--binary-only` 只安装程序。不带参数会自动配置所有检测到的受管客户端。运行 `llm-hud install --dry-run` 可以只读查看配置计划。
+
+| 系统 | Intel 或 AMD 64 位 | ARM64 |
+| --- | --- | --- |
+| macOS | [darwin-amd64](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-darwin-amd64) | [darwin-arm64](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-darwin-arm64) |
+| Linux、WSL | [linux-amd64](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-linux-amd64) | [linux-arm64](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-linux-arm64) |
+| Windows | [windows-amd64.exe](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-windows-amd64.exe) | [windows-arm64.exe](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-windows-arm64.exe) |
+
+### macOS 和 Linux 手工安装
+
+例如在 Apple 芯片 Mac 的下载目录中，下载上表对应的程序和[校验清单](https://github.com/codermali/llm-hud/releases/download/v2.0.0/SHA256SUMS)，仅校验本次下载的文件。Linux 可将 `shasum -a 256` 替换为 `sha256sum`。
 
 ```bash
-./install.sh
+file=llm-hud-darwin-arm64
+awk -v name="$file" '$2 == name' SHA256SUMS | shasum -a 256 -c - &&
+  chmod +x "$file" &&
+  "./$file" self-install
 ```
 
-安装器依次尝试 `python3.14` 到 `python3.9`，然后尝试 `python3` 和 `python`。远程安装时可用环境变量指定解释器。
+### Windows PowerShell
 
-```bash
-curl -fsSL https://github.com/codermali/llm-hud/releases/latest/download/install.sh \
-  | LLM_HUD_PYTHON=/path/to/python3.9 sh
+下载对应架构的程序和同一版本的 [SHA256SUMS](https://github.com/codermali/llm-hud/releases/download/v2.0.0/SHA256SUMS)，在两者所在的目录中执行。ARM64 设备需替换第一行的文件名。Go 版可直接在 PowerShell 中安装和使用。
+
+```powershell
+$file = "llm-hud-windows-amd64.exe"
+$expected = (Get-Content .\SHA256SUMS | Where-Object { $_.EndsWith("  $file") }) -split '\s+'
+if ((Get-FileHash -Algorithm SHA256 ".\$file").Hash -ne $expected[0]) { throw "SHA256 mismatch" }
+& ".\$file" self-install
+if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
+& "$HOME\.local\bin\llm-hud.exe" --version
+& "$HOME\.local\bin\llm-hud.exe" install --dry-run
 ```
+
+### 选择版本
+
+发行脚本内嵌版本标签。它从该标签下载可执行文件和清单，核对摘要与版本后安装。建议自动化脚本固定标签。`releases/latest/download/install.sh` 始终跟随 GitHub 标记的最新正式版。旧版脚本可能忽略新参数。
+
+## 从 1.3 升级
+
+1. 先保留原有配置、`~/.config/llm-hud` 和旧运行时，继续使用原来的安装和配置路径。在 Windows 上如用过托管的 Codex MCP 底栏，先用旧版执行 `llm-hud codex-footer restore`，再关闭客户端。手工注册的服务需要自行核对命令路径。
+2. 安装新程序。可以按[首页步骤](../README.md#先预览再接入)使用 `--binary-only`，或运行校验后的程序并传入 `self-install`。替换已有托管文件前会保存备份。Windows 的新文件名为 `llm-hud.exe`，原有的同名无扩展名脚本可能仍在，请用明确的 `.exe` 路径检查版本。
+3. 用新程序执行 `llm-hud --version` 和 `llm-hud install --dry-run`。对需要更新路径的客户端分别执行 `llm-hud install --provider <名称>`，避免接入其他工具。旧版 Python 直接启动命令、从仓库配置的命令和 Windows 的脚本路径都应重点核对。
+4. 用 `llm-hud doctor --provider <名称>` 检查结果。需要图形底栏时运行 `llm-hud codex-footer enable`，重新启动 Codex 并通过 `/statusline` 核实。
+5. 需要回退时先关闭客户端，保留当前程序和恢复记录。确认原运行时和解释器可用后，按安装时打印的路径还原备份到原位置。Windows 若保留了 1.x 脚本可改回原入口。对曾更新过路径的客户端重新核对设置。
+
+## 环境变量
 
 | 变量 | 用途 | 默认行为 |
 | --- | --- | --- |
-| `LLM_HUD_PYTHON` | 固定运行 LLM HUD 的 Python | 自动寻找 Python 3.9+ |
-| `LLM_HUD_INSTALL_DIR` | 版本化运行时目录 | `$HOME/.local/share/llm-hud` |
+| `LLM_HUD_INSTALL_DIR` | 升级锁与旧程序备份的父目录 | `$HOME/.local/share/llm-hud` |
 | `LLM_HUD_BIN_DIR` | 启动器目录 | `$HOME/.local/bin` |
-| `LLM_HUD_STATE_DIR` | provider 恢复状态与观测缓存目录 | 当前用户 home 下的 `.config/llm-hud`。设置 `LLM_HUD_HOME` 后随之改变 |
-| `LLM_HUD_CONFIG` | [显示偏好](appearance.md)文件（1.3.0 起） | 状态目录下的 `config.json`，缺省沿用默认样式 |
+| `LLM_HUD_STATE_DIR` | 恢复记录、观测缓存及默认外观文件所在目录 | 默认使用 `~/.config/llm-hud`。未指定此变量时跟随 `LLM_HUD_HOME` |
+| `LLM_HUD_CONFIG` | [显示偏好](appearance.md)文件（1.3.0 起） | 默认读取状态目录下的 `config.json`。默认文件可缺省，显式指定的文件必须可读 |
 | `LLM_HUD_HOME` | provider 配置查找、默认状态目录和 HUD 路径缩写使用的 home | 当前用户 home。不改变 Shell 安装器从 `$HOME` 推导的运行时和启动器目录 |
-| `LLM_HUD_TARBALL_URL` | 自定义源码包地址 | 与安装脚本同版本的 GitHub Release 包 |
-| `LLM_HUD_CHECKSUM_URL` | 自定义 SHA-256 清单 | 默认包使用同一 Release 的清单。自定义 tarball 时必须显式设置，否则跳过校验 |
-| `NO_COLOR` | 非空时禁用 `render`、`watch` 和 `preview` 的 ANSI 颜色和 MCP 底栏自定义颜色 | 未设置或为空时按终端/默认策略输出颜色（终端命令也可传 `--no-color`） |
+| `LLM_HUD_RELEASE_BASE` | 发行脚本的资源目录，支持 HTTPS 或本地 file URL | 对应标签的 GitHub Release |
+| `LLM_HUD_LOCAL_BINARY` | 从本地可信文件部署，用于隔离测试 | 不设置时使用源码构建或发行下载 |
+| `NO_COLOR` | 非空时禁用 LLM HUD 终端颜色和 MCP 底栏自定义颜色 | `render`、`watch` 和 `preview` 也可传 `--no-color`。`watch` 输出到管道时自动关闭颜色 |
 
-自定义 tarball 时应同时提供对应的 checksum URL。否则不会执行 SHA-256 校验。
+2.0.0 不再使用 `LLM_HUD_PYTHON`、`LLM_HUD_TARBALL_URL`、`LLM_HUD_CHECKSUM_URL`。
+
+## 客户端配置路径
+
+下表按从左到右的顺序选取第一个适用的路径。文件级覆盖仅改变 LLM HUD 读写的位置，客户端本身也要使用同一个文件。安装、诊断和恢复时请保持路径一致。
+
+| 客户端 | LLM HUD 文件级覆盖 | 客户端目录覆盖 | 默认路径 |
+| --- | --- | --- | --- |
+| Claude Code | `LLM_HUD_CLAUDE_SETTINGS` | `$CLAUDE_CONFIG_DIR/settings.json` | `~/.claude/settings.json` |
+| Codex CLI | `LLM_HUD_CODEX_CONFIG` | `$CODEX_HOME/config.toml` | `~/.codex/config.toml` |
+| Antigravity CLI | `LLM_HUD_AGY_SETTINGS` | 无 | `~/.gemini/antigravity-cli/settings.json` |
+| Kiro CLI | `LLM_HUD_KIRO_CONFIG` | `$KIRO_HOME/settings/cli.json` | `~/.kiro/settings/cli.json` |
+
+默认路径中的 `~` 可由 `LLM_HUD_HOME` 替换。Kiro 只接受有效的绝对目录，忽略文件系统根目录、用户主目录及其上级目录。Kimi 保留内置工具栏，LLM HUD 不写其配置文件。
 
 ## 安装边界
 
-默认安装下载与脚本同版本的发布包并校验 SHA-256。指定自定义下载地址会改变校验行为。托管安装先复制和验证运行时，完成启动器激活后，逐个配置 PATH 中检测到的客户端。激活过程遇到受控失败时会恢复原版本。客户端配置阶段若有失败，命令返回非零，已经成功的客户端配置会保留。
+部署新程序与写入各客户端设置分开处理。已安装程序在版本自检失败时尝试还原之前的可执行文件。某个客户端配置失败时，返回非零退出码，程序和已成功的配置会保留。关闭仍在使用旧程序的 Windows 客户端后再升级。
 
 安装或恢复时请避免同时编辑配置。程序会在写入前再次比较配置目标和内容，发现外部修改时拒绝覆盖。并发边界见[维护者文档](maintainers.md#provider-配置安全)。
 
 ## 从源码验证当前分支
 
-仓库根目录的启动器只运行当前检出版本。可以先运行以下只读命令检查版本和探测结果。
+需要 Go 1.25+。仓库的 `./bin/llm-hud` 会按需构建 `build/llm-hud`。配置指向实际二进制文件，清理构建目录前应先撤销这些设置。可以先运行以下只读命令检查版本和探测结果。
 
 ```bash
-python3 bin/llm-hud --version
-python3 bin/llm-hud providers
+./bin/llm-hud --version
+./bin/llm-hud providers
 ```
 
 只有希望将当前源码安装到自己的环境时才执行 `./install.sh`。它会配置所有检测到的客户端。贡献者可以先用[隔离检查](../CONTRIBUTING.md)验证改动。
 
 ## 预览客户端配置
 
-从 1.3.0 起，运行以下命令可在配置客户端之前检查将要修改的字段。尚未安装时，可在仓库根目录用 `python3 -B bin/llm-hud` 代替 `llm-hud`。
+从 1.3.0 起，运行以下命令可在配置客户端之前检查将要修改的字段。尚未安装时，可在仓库根目录用 `./bin/llm-hud` 代替 `llm-hud`。
 
 ```bash
 llm-hud install --dry-run
@@ -64,8 +112,10 @@ llm-hud install --provider claude --dry-run
 默认检查检测到的客户端。显式指定客户端也能查看预配置计划。输出包含目标路径、受管字段、恢复记录的处理方式和可能的冲突。源码启动器与已安装启动器的路径不同，预览可能提示更新命令。请使用准备执行正式配置的同一个启动器预览。
 
 - `[planned]` 表示将新增或调整受管值或恢复记录。
-- `[unchanged]` 表示这些值已匹配。正式安装仍可能重新序列化文件。
+- `[unchanged]` 表示这些值已匹配。若配置和记录都无需更改，重新安装将跳过写入。
 - `[builtin]` 表示保留 Kimi 内置工具栏。
 - `[conflict]` 或 `[error]` 会返回非零。遇到中断事务时保留原始记录，按[恢复指南](recovery.md)处理。
 
-预览不会获取写锁、创建目录、运行旧命令或恢复事务。它反映读取时的状态，无法保证随后有写权限或文件未被并发修改。正式安装会重新检查。`--dry-run` 属于 `llm-hud install`，直接运行 `install.sh` 会安装程序并写入客户端配置。
+预览不会获取写锁、创建状态目录、运行旧命令或恢复事务。它反映读取时的状态，无法保证随后有写权限或文件未被并发修改。正式安装会重新检查。
+
+**不要用 `./install.sh --dry-run` 做预览。** 2.0.0 安装脚本会拒绝这个参数。旧版脚本会忽略它并继续安装。

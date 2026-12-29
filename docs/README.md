@@ -1,0 +1,18 @@
+# LLM HUD 文档
+
+[返回首页](../README.md) · [下载 2.0.0](https://github.com/codermali/llm-hud/releases/tag/v2.0.0) · [版本说明](releases/2.0.0.md)
+
+| 你想做什么 | 阅读顺序 |
+| --- | --- |
+| 第一次使用 | [先安装程序，预览后再选客户端](../README.md#先预览再接入) · [Windows PowerShell](installation.md#windows-powershell) |
+| 从旧版迁移 | [1.3 升级和回退](installation.md#从-13-升级) · [配置路径](installation.md#客户端配置路径) |
+| 调整外观 | [离线预览、字段顺序和颜色](appearance.md) |
+| 在 Codex 里显示图形条 | [会话内底栏](compatibility.md#可选的会话内图形底栏) · [客户端能力和验证范围](compatibility.md#支持范围) |
+| 排查读数与配置 | [本机诊断](compatibility.md#本机诊断) · [JSON 字段](compatibility.md#机器可读诊断) · [常见问题](recovery.md) |
+| 撤回改动 | [处理冲突](recovery.md#配置发生冲突) · [完整移除](recovery.md#完整移除) |
+
+## 开发和维护
+
+[构建与测试](../CONTRIBUTING.md) · [发布流程和恢复格式](maintainers.md) · [历史设计评审](reviews/2026-12-29.md) · [旧版升级样本](../legacy/v1/README.md)
+
+历史评审中的实验和建议以文中标注的版本为准。当前行为见使用指南和对应版本的发布说明。

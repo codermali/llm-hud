@@ -1,22 +1,10 @@
-#!/usr/bin/env python3
-import sys
-
-if sys.version_info < (3, 9):
-    sys.stderr.write(
-        "llm-hud requires Python 3.9 or newer; this is Python %d.%d.\n"
-        "Hint: re-run install.sh, or set LLM_HUD_PYTHON=/path/to/python3.9 first.\n"
-        % sys.version_info[:2]
-    )
-    raise SystemExit(1)
-
-from pathlib import Path
-
-SOURCE = Path(__file__).resolve().parents[1] / "src"
-if str(SOURCE) not in sys.path:
-    sys.path.insert(0, str(SOURCE))
-
-from llm_hud.cli import main
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+#!/bin/sh
+# Development entry point. Client settings always point directly at the binary.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+exe="$root/build/llm-hud"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe="$exe.exe" ;; esac
+if [ ! -x "$exe" ] || [ -n "$(find "$root/cmd" "$root/internal" "$root/go.mod" "$root/go.sum" -type f -newer "$exe" -print -quit)" ]; then
+  (cd "$root" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$exe" ./cmd/llm-hud)
+fi
+exec "$exe" "$@"

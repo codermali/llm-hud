@@ -1510,7 +1510,7 @@ class ClaudeProviderTests(unittest.TestCase):
             # must execute at most once under LLM_HUD_DELEGATING=1.
             calls_log = root / "calls.log"
             wrapper = root / "custom-claude-bar.sh"
-            src_dir = Path(__file__).resolve().parents[1] / "src"
+            src_dir = Path(__file__).resolve().parents[1] / "legacy/v1" / "src"
             wrapper.write_text(
                 "#!/bin/sh\n"
                 f"echo tick >> {shlex.quote(str(calls_log))}\n"

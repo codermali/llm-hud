@@ -605,7 +605,7 @@ class AgyProviderTests(unittest.TestCase):
             state_dir = root / "state"
             calls_log = root / "calls.log"
             wrapper = root / "custom-user-bar.sh"
-            src_dir = Path(__file__).resolve().parents[1] / "src"
+            src_dir = Path(__file__).resolve().parents[1] / "legacy/v1" / "src"
             wrapper.write_text(
                 "#!/bin/sh\n"
                 f"echo tick >> {shlex.quote(str(calls_log))}\n"

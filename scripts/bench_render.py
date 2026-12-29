@@ -5,19 +5,12 @@ Usage:
     python3 scripts/bench_render.py /path/to/bin/llm-hud --provider all --runs 30
 
 Produce an isolated install first, e.g.:
-    LLM_HUD_INSTALL_DIR=/tmp/hud/root LLM_HUD_BIN_DIR=/tmp/hud/bin \
-    LLM_HUD_STATE_DIR=/tmp/hud/state \
-    LLM_HUD_CLAUDE_SETTINGS=/tmp/hud/claude.json \
-    LLM_HUD_CODEX_CONFIG=/tmp/hud/codex.toml \
-    LLM_HUD_AGY_SETTINGS=/tmp/hud/agy.json \
-    LLM_HUD_KIRO_CONFIG=/tmp/hud/kiro.json \
-    LLM_HUD_CLAUDE_BIN=python3 LLM_HUD_CODEX_BIN= LLM_HUD_AGY_BIN= \
-    LLM_HUD_KIRO_BIN= LLM_HUD_KIMI_BIN= ./install.sh
+    dest="$(mktemp -d)"
+    LLM_HUD_INSTALL_DIR="$dest/root" LLM_HUD_BIN_DIR="$dest/bin" ./install.sh --binary-only
+    python3 scripts/bench_render.py "$dest/bin/llm-hud" --provider all --runs 30
 
-This script measures the complete launcher-to-render path. It does not split
-interpreter startup, stable-control validation, imports, or rendering. Compare
-runs only when the pinned interpreter, filesystem, hardware, and cache state
-are recorded and comparable.
+This script measures the complete launcher-to-render path. Compare runs only
+with comparable builds, hardware, filesystem, and cache state.
 """
 
 from __future__ import annotations

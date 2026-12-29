@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [客户端差异](compatibility.md) · [配置路径](installation.md)
 
-需要 LLM HUD 1.3.0 或更高版本。尚未安装时，可在仓库根目录用 `python3 -B bin/llm-hud` 代替 `llm-hud`。
+需要 LLM HUD 1.3.0 或更高版本。尚未安装时，可在仓库根目录用 `./bin/llm-hud` 代替 `llm-hud`。
 
 ## 先看效果
 
@@ -14,7 +14,7 @@ llm-hud preview codex
 llm-hud preview codex-watch
 ```
 
-不指定客户端时按上述顺序展示四个示例。也可用 `--provider claude` 选择。示例使用本地合成输入，无需安装客户端或登录，不执行原有状态栏命令，不写入设置、恢复记录或观测缓存。示例中的额度、路径和重置时间仅用于排版。
+不指定客户端时依次展示 Claude、Antigravity、Codex 图形底栏和 Codex 独立面板。也可用 `--provider claude` 选择。示例使用本地合成输入，无需安装客户端或登录，不执行原有状态栏命令，不写入设置、恢复记录或观测缓存。示例中的额度、路径和重置时间仅用于排版。
 
 `--columns` 或 `--width` 接受正整数，默认使用终端宽度。Claude 示例为客户端保留四列，额外的自定义边距取决于实际客户端。Codex 示例使用可选 MCP 图形底栏的内容，换行、主题色和行数由 Codex 最终决定。Codex 原生底栏、Kiro 和 Kimi 的布局由各自客户端管理。
 
@@ -45,9 +45,13 @@ Opus high · Claude
 5h 24% used  ctx 82% left  7d 76% used  spend 54% used
 ```
 
-`--config` 只用于本次预览。要长期使用，先确认实际启动器支持 `preview`，再把需要的字段合并进 `~/.config/llm-hud/config.json`。文件不存在时可自行创建。设置 `LLM_HUD_STATE_DIR` 后，默认读该目录下的 `config.json`。也可通过 `LLM_HUD_CONFIG` 指定其他文件，建议使用绝对路径，并确认客户端启动的子进程可以读到该环境变量。
+要长期使用，先确认实际启动器支持 `preview`，再把需要的字段合并进 `~/.config/llm-hud/config.json`。文件不存在时可自行创建。设置 `LLM_HUD_STATE_DIR` 后，默认读该目录下的 `config.json`。
 
-每次渲染、MCP 资源读取或 `watch` 刷新都会重新读取文件。仅修改外观无需重装。移除显示文件和路径覆盖即可恢复默认样式。编辑前请保留原文件，避免改动同一目录下的 `providers/` 恢复记录。
+查找顺序为本次预览的 `--config`、非空的 `LLM_HUD_CONFIG`、[状态目录](installation.md)下的 `config.json`。只有默认文件可以缺省。建议给 `LLM_HUD_CONFIG` 使用绝对路径，并确认客户端启动的子进程能读到该变量。
+
+每次渲染、MCP 资源读取或 `watch` 刷新都会重新读取文件。仅修改外观无需重装。要恢复默认样式，可取消路径覆盖并将默认文件改名备份。普通卸载保留外观文件。编辑时请避开同一目录下的 `providers/` 恢复记录。
+
+2.0.0 在窄屏下先缩短图形条，再改用文字或换行，尽量同时保留 `used`、`left` 和已启用的本机观测时长。
 
 ## 可配置项
 
@@ -63,7 +67,9 @@ Opus high · Claude
 | `colors` | 见下文 | 覆盖标题强调色和用量颜色 |
 | `providers` | `{}` | 仅支持 `claude`、`agy` 和 `codex`。按字段覆盖全局设置，颜色按名称合并，数组整组替换 |
 
-标题或指标可单独设为 `[]`，两者不能同时为空。配置不会补造客户端未提供的数据。当前无任何选中字段可显示时用 `--` 占位。`watch codex` 中 `model` 所在位置展示额度组名称，多组时保留组名以区分来源。隐藏字段只影响 LLM HUD 的显示，无法限制客户端提供的数据或其他状态栏脚本。
+标题或指标可单独设为 `[]`，两者不能同时为空。预览目标 `codex-watch` 与图形底栏共用 `providers.codex`，不能写成 `providers.codex-watch`。独立面板的 `model` 位置用于额度组名称，多组时保留组名以区分来源。
+
+配置不会补造客户端未提供的数据。当前无任何选中字段可显示时通常用 `--` 占位。隐藏字段只影响 LLM HUD 的显示，无法限制客户端提供的数据或其他状态栏脚本。
 
 `colors.accent` 默认让终端的客户端名称显示橙色，Codex MCP 使用主题标题色。按已用比例，`normal`、`warning`、`critical` 默认为绿色（至 40%）、黄色（41% 至 70%）和红色（超过 70%）。上下文按剩余比例反推风险。可选 `black`、`red`、`green`、`yellow`、`blue`、`magenta`、`cyan`、`white`。
 

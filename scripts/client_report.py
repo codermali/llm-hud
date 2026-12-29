@@ -10,9 +10,21 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from llm_hud import __version__
-from llm_hud.diagnostics import client_version
-from llm_hud.providers import CAPABILITIES
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = ROOT / "build" / ("llm-hud.exe" if os.name == "nt" else "llm-hud")
+__version__ = (ROOT / "cmd/llm-hud/VERSION").read_text(encoding="ascii").strip()
+CAPABILITIES = {
+    "claude": "claude",
+    "codex": "codex",
+    "agy": "agy",
+    "kiro": "kiro-cli",
+    "kimi": "kimi",
+}
+
+
+def client_version(banner):
+    match = re.search(r"\b[vV]?([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})\b", banner)
+    return match.group(1) if match else None
 
 
 class ClientReport:

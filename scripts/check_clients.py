@@ -8,18 +8,26 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from contextlib import nullcontext
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+from client_report import BINARY, CAPABILITIES, ClientReport, capture
 
-from client_report import ClientReport, capture  # noqa: E402
-from llm_hud import _tomllib as tomllib  # noqa: E402
-from llm_hud.providers import CAPABILITIES  # noqa: E402
-from llm_hud.providers.codex import HUD_ITEMS  # noqa: E402
+try:
+    import tomllib
+except ImportError:  # Python 3.9/3.10 smoke-test hosts only
+    import sys
+    sys.path.insert(0, str(BINARY.parents[1] / "legacy/v1/src/llm_hud/_vendor"))
+    import tomli as tomllib
+
+HUD_ITEMS = [
+    "model-with-reasoning",
+    "current-dir",
+    "five-hour-limit",
+    "weekly-limit",
+    "context-remaining",
+]
 
 
 def check(home: Path, clients: dict[str, str], report: ClientReport) -> None:
@@ -69,10 +77,7 @@ def check(home: Path, clients: dict[str, str], report: ClientReport) -> None:
 
     def hud(*args: str, data: bytes = b"") -> str:
         return run(
-            sys.executable,
-            "-I",
-            "-B",
-            str(ROOT / "bin/llm-hud"),
+            str(BINARY),
             *args,
             data=data,
             doctor=args[0] == "doctor",
@@ -207,11 +212,11 @@ def main() -> int:
     args = parser.parse_args()
     clients = {}
     for key, spec in CAPABILITIES.items():
-        command = shutil.which(spec.command)
+        command = shutil.which(spec)
         if command:
             clients[key] = os.path.abspath(command)
         else:
-            print(f"Skipped missing CLI: {spec.command}")
+            print(f"Skipped missing CLI: {spec}")
     with capture(args.report, "installed", CAPABILITIES) as report:
         missing = CAPABILITIES.keys() - clients.keys()
         for key in missing:

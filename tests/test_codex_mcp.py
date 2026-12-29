@@ -59,7 +59,7 @@ class CodexMcpTests(unittest.TestCase):
             + read({})
         )
         with tempfile.TemporaryDirectory() as directory:
-            script = Path(__file__).resolve().parents[1] / "bin" / "llm-hud"
+            script = Path(__file__).resolve().parents[1] / "legacy/v1" / "bin" / "llm-hud"
             result = subprocess.run(
                 [sys.executable, "-I", "-B", str(script), "mcp", "codex"],
                 env={

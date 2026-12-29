@@ -136,7 +136,7 @@ class ProviderRegistryTests(unittest.TestCase):
                     root = Path(directory)
                     environment = os.environ.copy()
                     environment["PYTHONPATH"] = str(
-                        Path(__file__).resolve().parents[1] / "src"
+                        Path(__file__).resolve().parents[1] / "legacy/v1" / "src"
                     )
                     environment["LLM_HUD_STATE_DIR"] = str(root / "state")
                     environment["LLM_HUD_CLAUDE_SETTINGS"] = str(root / "settings.json")
@@ -207,7 +207,7 @@ class RenderCommandTests(unittest.TestCase):
             ).encode("utf-8"),
         }
         parser = build_parser()
-        src_dir = str(Path(__file__).resolve().parents[1] / "src")
+        src_dir = str(Path(__file__).resolve().parents[1] / "legacy/v1" / "src")
 
         for provider_id, raw in payloads.items():
             args = parser.parse_args(["render", provider_id, "--no-color"])
@@ -387,7 +387,7 @@ class CommandPathTests(unittest.TestCase):
             )
             os.chmod(stale_launcher, 0o755)
 
-            checkout_bin = Path(__file__).resolve().parents[1] / "bin" / "llm-hud"
+            checkout_bin = Path(__file__).resolve().parents[1] / "legacy/v1" / "bin" / "llm-hud"
             with Environment(
                 LLM_HUD_COMMAND_PATH=None,
                 PATH=f"{stale_bin}{os.pathsep}{os.environ.get('PATH', '')}",
@@ -397,7 +397,7 @@ class CommandPathTests(unittest.TestCase):
                     self.assertEqual(_command_path(), str(checkout_bin.resolve()))
                 # 2. `python3 -m llm_hud install` also binds to checkout_bin.
                 main_py = (
-                    Path(__file__).resolve().parents[1]
+                    Path(__file__).resolve().parents[1] / "legacy/v1"
                     / "src"
                     / "llm_hud"
                     / "__main__.py"
