@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,31 +41,56 @@ func Lookup(id string) Client {
 	return Client{}
 }
 
+// Derived paths must never silently resolve against the current project.
 func Home() string {
-	h, _ := os.UserHomeDir()
-	if runtime.GOOS == "windows" && os.Getenv("HOME") != "" {
-		if v := os.Getenv("HOME"); filepath.IsAbs(v) {
-			h = v
+	home, _ := os.UserHomeDir()
+	if runtime.GOOS == "windows" && filepath.IsAbs(os.Getenv("HOME")) {
+		home = os.Getenv("HOME")
+	}
+	return absoluteEnv("LLM_HUD_HOME", home)
+}
+
+func absoluteEnv(key, fallback string) string {
+	path := os.Getenv(key)
+	if path == "" {
+		path = fallback
+	}
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		base, err := os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(base) {
+			return ""
 		}
+		path = filepath.Join(base, strings.TrimPrefix(path, "~"))
 	}
-	return envPath("LLM_HUD_HOME", h)
+	if !filepath.IsAbs(path) {
+		return ""
+	}
+	return filepath.Clean(path)
 }
-func envPath(key, fallback string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		return fallback
+
+func under(dir string, parts ...string) string {
+	if dir == "" {
+		return ""
 	}
-	if v == "~" || strings.HasPrefix(v, "~/") {
-		h, _ := os.UserHomeDir()
-		return filepath.Join(h, strings.TrimPrefix(v, "~"))
-	}
-	return filepath.Clean(v)
+	return filepath.Join(append([]string{dir}, parts...)...)
 }
+
 func StateDir() string {
-	return envPath("LLM_HUD_STATE_DIR", filepath.Join(Home(), ".config", "llm-hud"))
+	return absoluteEnv("LLM_HUD_STATE_DIR", under(Home(), ".config", "llm-hud"))
 }
-func StylePath() string             { return envPath("LLM_HUD_CONFIG", filepath.Join(StateDir(), "config.json")) }
-func records(id, ext string) string { return filepath.Join(StateDir(), "providers", id+ext) }
+func StylePath() string {
+	return absoluteEnv("LLM_HUD_CONFIG", under(StateDir(), "config.json"))
+}
+func records(id, ext string) string { return under(StateDir(), "providers", id+ext) }
+
+var errUnsafePath = errors.New("cannot resolve absolute client and recovery paths; check the home directory and path overrides")
+
+func checkPaths(id string) error {
+	if StateDir() == "" || configPath(id) == "" {
+		return errUnsafePath
+	}
+	return nil
+}
 func clientID(id string) string {
 	if id == "codex-footer" {
 		return "codex"
@@ -75,17 +101,19 @@ func configPath(id string) string {
 	home := Home()
 	switch clientID(id) {
 	case "claude":
-		return envPath("LLM_HUD_CLAUDE_SETTINGS", filepath.Join(envPath("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude")), "settings.json"))
+		dir := absoluteEnv("CLAUDE_CONFIG_DIR", under(home, ".claude"))
+		return absoluteEnv("LLM_HUD_CLAUDE_SETTINGS", under(dir, "settings.json"))
 	case "codex":
-		return envPath("LLM_HUD_CODEX_CONFIG", filepath.Join(envPath("CODEX_HOME", filepath.Join(home, ".codex")), "config.toml"))
+		dir := absoluteEnv("CODEX_HOME", under(home, ".codex"))
+		return absoluteEnv("LLM_HUD_CODEX_CONFIG", under(dir, "config.toml"))
 	case "agy":
-		return envPath("LLM_HUD_AGY_SETTINGS", filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"))
+		return absoluteEnv("LLM_HUD_AGY_SETTINGS", under(home, ".gemini", "antigravity-cli", "settings.json"))
 	case "kiro":
 		k := os.Getenv("KIRO_HOME")
-		if !filepath.IsAbs(k) || ancestor(k, home) {
-			k = filepath.Join(home, ".kiro")
+		if !filepath.IsAbs(k) || filepath.Dir(filepath.Clean(k)) == filepath.Clean(k) || (home != "" && ancestor(k, home)) {
+			k = under(home, ".kiro")
 		}
-		return envPath("LLM_HUD_KIRO_CONFIG", filepath.Join(k, "settings", "cli.json"))
+		return absoluteEnv("LLM_HUD_KIRO_CONFIG", under(k, "settings", "cli.json"))
 	}
 	return ""
 }
@@ -102,8 +130,8 @@ func ancestor(k, h string) bool {
 }
 
 func Launcher() string {
-	if cmd := envPath("LLM_HUD_COMMAND_PATH", ""); cmd != "" {
-		return cmd
+	if os.Getenv("LLM_HUD_COMMAND_PATH") != "" {
+		return absoluteEnv("LLM_HUD_COMMAND_PATH", "")
 	}
 	exe, _ := os.Executable()
 	return exe

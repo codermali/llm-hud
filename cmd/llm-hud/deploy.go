@@ -47,10 +47,10 @@ func managedExecutable(old store.File, root string) bool {
 // smoke test rolls back this swap, never any independent client transaction.
 func deploy() error {
 	home, e := os.UserHomeDir()
-	if e != nil {
-		return e
-	}
 	dir, root := os.Getenv("LLM_HUD_BIN_DIR"), os.Getenv("LLM_HUD_INSTALL_DIR")
+	if (dir == "" || root == "") && (e != nil || !filepath.IsAbs(home)) {
+		return errors.New("cannot infer installation paths without an absolute home directory")
+	}
 	if dir == "" {
 		dir = filepath.Join(home, ".local", "bin")
 	}
@@ -87,35 +87,27 @@ func deploy() error {
 	if !managedExecutable(old, root) {
 		return fmt.Errorf("refusing to replace unmanaged launcher %s", dest)
 	}
-	if !bytes.Equal(old.Data, data) {
-		if old.Exists {
-			backup := filepath.Join(root, "go-backups", fmt.Sprintf("%x", sha256.Sum256(old.Data)), name)
-			save, e := store.Read(backup, true)
-			if e != nil {
-				return e
-			}
-			if save.Exists && !bytes.Equal(save.Data, old.Data) {
-				return errors.New("previous binary backup differs; left launcher untouched")
-			}
-			if e = save.WriteExecutable(old.Data); e != nil {
-				return e
-			}
-			fmt.Println("Previous launcher saved at", save.Target)
-		}
-		if e = old.WriteExecutable(data); e != nil {
+	if old.Exists && !bytes.Equal(old.Data, data) {
+		backup := filepath.Join(root, "go-backups", fmt.Sprintf("%x", sha256.Sum256(old.Data)), name)
+		save, e := store.Read(backup, true)
+		if e != nil {
 			return e
 		}
+		if save.Exists && !bytes.Equal(save.Data, old.Data) {
+			return errors.New("previous binary backup differs; left launcher untouched")
+		}
+		if _, e = save.PublishExecutable(old.Data); e != nil {
+			return e
+		}
+		fmt.Println("Previous launcher saved at", save.Target)
+	}
+	active, e := old.PublishExecutable(data)
+	if e != nil {
+		return e
 	}
 	out, probeErr := probe(dest, "", nil, nil, "--version")
 	if probeErr != nil || strings.TrimSpace(string(out)) != "llm-hud "+version {
-		active := old
-		active.Data = data
-		active.Exists = true
-		failure := errors.New("installed launcher failed its version check")
-		if old.Exists {
-			return errors.Join(failure, active.WriteExecutable(old.Data))
-		}
-		return errors.Join(failure, active.Remove())
+		return errors.Join(errors.New("installed launcher failed its version check"), active.Restore(old))
 	}
 	fmt.Printf("LLM HUD %s installed at %s\n", version, dest)
 	return nil

@@ -231,7 +231,11 @@ func TestExternalEditBetweenPlanAndCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, o.config.Path, "{}")
-	if e := o.commit(p, true, true); e != store.ErrChanged {
+	tx, err := o.preflight(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := o.commit(tx); e != store.ErrChanged {
 		t.Fatalf("expected conflict, got %v", e)
 	}
 	if read(t, o.config.Path) != "{}" || HasRecords("claude") {

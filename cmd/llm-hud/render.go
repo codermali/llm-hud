@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -25,6 +26,12 @@ func styles(path string) (hud.Styles, error) {
 	explicit := path != "" || os.Getenv("LLM_HUD_CONFIG") != ""
 	if path == "" {
 		path = integration.StylePath()
+		if path == "" {
+			if explicit {
+				return nil, errors.New("LLM_HUD_CONFIG must resolve to an absolute path")
+			}
+			return nil, nil
+		}
 	}
 	info, e := os.Stat(path)
 	if os.IsNotExist(e) && !explicit {
@@ -88,7 +95,11 @@ func preview(o options) error {
 // Local age is how long ago we saw a value/reset pair. It is never an
 // estimate of the provider's last refresh. Keep six samples, no session IDs.
 func observe(snapshot *hud.Snapshot, now time.Time) {
-	path := filepath.Join(integration.StateDir(), "observations", "claude.json")
+	dir := integration.StateDir()
+	if dir == "" {
+		return
+	}
+	path := filepath.Join(dir, "observations", "claude.json")
 	f, e := store.Read(path, true)
 	if e != nil || len(f.Data) > 8192 {
 		return
@@ -176,8 +187,10 @@ func delegate(id, command string, data []byte) string {
 	cmd.Stdin = bytes.NewReader(data)
 	out := &boundedBuffer{limit: 1 << 20}
 	cmd.Stdout = out
-	err := cmd.Run()
-	if ctx.Err() != nil || out.overflow || err != nil {
+	err := runDelegate(cmd)
+	// A completed parent may have left the pipe open in a descendant.
+	// Keep its bounded output once that group is cleaned up.
+	if ctx.Err() != nil || out.overflow || (err != nil && !errors.Is(err, exec.ErrWaitDelay)) {
 		return ""
 	}
 	return strings.TrimRight(strings.ToValidUTF8(out.String(), "�"), "\r\n")
@@ -203,6 +216,8 @@ func render(o options) error {
 	if old := delegate(o.target, cmd, data); old != "" {
 		fmt.Println(old)
 	}
+	// Relative resets are anchored at receipt, but a delegated command may have consumed the remaining window.
+	r.Now = time.Now()
 	fmt.Println(r.Render(snapshot))
 	return nil
 }

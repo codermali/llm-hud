@@ -60,41 +60,119 @@ func validCodexRecord(m obj) bool {
 	_, ok := m["original_present"].(bool)
 	return ok && stringsOnly(m["installed_items"]) && stringsOnly(m["original_items"]) && sameValue(withFields(values.List(m["original_items"])), m["installed_items"])
 }
-func restoredFields(now []any, m obj) ([]any, bool) {
-	installed := values.List(m["installed_items"])
-	original := values.List(m["original_items"])
-	projection := []any{}
-	restored := slices.Clone(original)
-	for _, v := range now {
-		if slices.Contains(installed, v) {
-			projection = append(projection, v)
-		} else if !slices.Contains(original, v) {
-			restored = append(restored, v)
+func splitFields(items []any) (managed, extra []any) {
+	for _, v := range items {
+		if slices.Contains(codexFields, values.Text(v)) {
+			managed = append(managed, v)
+		} else {
+			extra = append(extra, v)
 		}
 	}
-	return restored, slices.Equal(projection, installed)
+	return managed, extra
+}
+
+// Only the five HUD fields are owned. Restore their original positions
+// relative to surviving user fields without resurrecting deleted extras.
+// Refuse ambiguous reordering of the anchors instead of guessing.
+func restoredFields(now []any, m obj) ([]any, bool) {
+	managed, extra := splitFields(now)
+	if !slices.Equal(managed, withFields(nil)) {
+		return nil, false
+	}
+	original := values.List(m["original_items"])
+	oldManaged, _ := splitFields(original)
+	if len(oldManaged) == 0 {
+		return append([]any{}, extra...), true
+	}
+
+	positions := map[string][]int{}
+	for i, v := range extra {
+		key := values.Text(v)
+		positions[key] = append(positions[key], i)
+	}
+	restored := []any{}
+	cursor := 0
+	for _, v := range original {
+		key := values.Text(v)
+		if slices.Contains(codexFields, key) {
+			restored = append(restored, v)
+			continue
+		}
+		indexes := positions[key]
+		if len(indexes) == 0 {
+			continue
+		}
+		index := indexes[0]
+		if index < cursor {
+			return nil, false
+		}
+		positions[key] = indexes[1:]
+		restored = append(restored, extra[cursor:index+1]...)
+		cursor = index + 1
+	}
+	return append(restored, extra[cursor:]...), true
+}
+
+// During recovery, absence is different from an empty array. Seeing no HUD
+// fields is not proof that the pre-install settings were restored. Allow
+// new user items, but keep all expected anchors in order.
+func matchesRestoredLine(config obj, expected []any, present bool) bool {
+	now, actual, err := statusLine(config)
+	if err != nil || actual != present {
+		return false
+	}
+	if len(expected) == 0 {
+		return len(now) == 0
+	}
+	current, _ := splitFields(now)
+	saved, _ := splitFields(expected)
+	if !slices.Equal(current, saved) {
+		return false
+	}
+	for _, v := range now {
+		if v == expected[0] {
+			expected = expected[1:]
+			if len(expected) == 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func matchCodex(config, m obj, original bool) bool {
+	if original {
+		saved := values.List(m["original_items"])
+		return matchesRestoredLine(config, saved, m["original_present"] == true || len(saved) > 0)
+	}
 	now, _, e := statusLine(config)
 	if e != nil {
 		return false
 	}
-	if !original {
-		_, ok := restoredFields(now, m)
-		return ok
-	}
-	managed := func(items []any) []string {
-		var result []string
-		for _, v := range items {
-			if slices.Contains(codexFields, values.Text(v)) {
-				result = append(result, values.Text(v))
-			}
-		}
-		return result
-	}
-	return slices.Equal(managed(now), managed(values.List(m["original_items"])))
+	_, ok := restoredFields(now, m)
+	return ok
 }
+
+// A user may deliberately remove extra fields before uninstalling. Record
+// the actual restore target so a crash after the write is distinguishable
+// from an unrelated external change. Older journals have no such field.
+func codexRestoreComplete(settings, prev, journal obj) (bool, error) {
+	raw, known := journal["restored_status_line"]
+	if !known {
+		return matchCodex(settings, prev, true), nil
+	}
+	if raw != nil && !stringsOnly(raw) {
+		return false, errors.New("invalid Codex restore target")
+	}
+	expected := values.List(raw)
+	managed, _ := splitFields(expected)
+	original, _ := splitFields(values.List(prev["original_items"]))
+	if !slices.Equal(managed, original) || (raw == nil && prev["original_present"] == true) {
+		return false, errors.New("inconsistent Codex restore target")
+	}
+	return matchesRestoredLine(settings, expected, raw != nil), nil
+}
+
 func (o *operation) codexPlan(action string) (plan, error) {
 	current, present, e := statusLine(o.settings)
 	if e != nil {
@@ -102,12 +180,12 @@ func (o *operation) codexPlan(action string) (plan, error) {
 	}
 	orig := current
 	prev := o.previous
+	alreadyInstalled := false
 	if prev != nil {
-		var ok bool
-		orig, ok = restoredFields(current, prev)
-		if !ok {
+		orig, alreadyInstalled = restoredFields(current, prev)
+		if !alreadyInstalled {
 			if present != prev["original_present"] || !sameValue(current, prev["original_items"]) {
-				return plan{}, o.conflict("tui.status_line")
+				return plan{}, o.conflict("tui.status_line (managed fields or original anchors)")
 			}
 			orig = current
 		}
@@ -119,6 +197,10 @@ func (o *operation) codexPlan(action string) (plan, error) {
 		installed := withFields(orig)
 		desired = installed
 		p.next = obj{"config_path": o.config.Target, "schema": 1, "original_items": orig, "original_present": present, "installed_items": installed}
+		if alreadyInstalled {
+			desired = current
+			p.next = prev
+		}
 		p.detail = "tui.status_line = " + strings.Join(codexFields, ", ")
 		if n := len(installed) - len(codexFields); n > 0 {
 			p.detail += fmt.Sprintf(" + %d existing item(s)", n)
@@ -188,8 +270,11 @@ func registered(settings obj) bool {
 	if path == "" {
 		return false
 	}
-	_, e := exec.LookPath(path)
-	return e == nil
+	outer := values.Text(s["command"])
+	if _, e := exec.LookPath(outer); e != nil {
+		return false
+	}
+	return path == outer || scriptAvailable(path)
 }
 func validFooterRecord(m obj) bool {
 	_, ok := m["original"]

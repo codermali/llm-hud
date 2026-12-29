@@ -30,9 +30,22 @@ func probe(exe, dir string, env []string, data []byte, args ...string) ([]byte, 
 	}
 	cmd.Stdin = bytes.NewReader(data)
 	out := &boundedBuffer{limit: 8 << 20}
+	isVersion := len(args) == 1 && args[0] == "--version"
+	diagnostic := &boundedBuffer{limit: 64 << 10}
+	if isVersion {
+		cmd.Stderr = diagnostic
+	}
 	cmd.Stdout = out
 	if e := cmd.Run(); e != nil || out.overflow {
 		return nil, errors.New("client check failed")
+	}
+	if isVersion && len(bytes.TrimSpace(out.buffer.Bytes())) == 0 {
+		if diagnostic.overflow {
+			return nil, errors.New("version output too large")
+		}
+		if v := versionOf(diagnostic.buffer.Bytes()); v != "" {
+			return []byte(v), nil
+		}
 	}
 	return out.buffer.Bytes(), nil
 }
@@ -159,32 +172,47 @@ func liveChecks(id, exe string, quota bool) []check {
 		}
 		checks = append(checks, check{name, status, description})
 	}
-	run := func(args ...string) []byte { b, _ := probe(exe, "", nil, nil, args...); return b }
+	run := func(args ...string) ([]byte, error) { return probe(exe, "", nil, nil, args...) }
+	// Missing capability and a failed probe are different outcomes. Only
+	// a successful, non-empty help response may justify a skip.
+	supports := func(label string, args, required []string) bool {
+		data, err := run(args...)
+		help := strings.ToLower(strings.TrimSpace(string(data)))
+		if err != nil || help == "" {
+			add(label, "could not read client help", false)
+			return false
+		}
+		for _, token := range required {
+			if !strings.Contains(help, token) {
+				checks = append(checks, check{label, "skip", "optional client check unavailable"})
+				return false
+			}
+		}
+		return true
+	}
 	switch id {
 	case "claude", "agy":
 		add("render", "88-column local sample replay", replay(id))
 	case "codex":
-		help := string(run("app-server", "--help"))
-		if !strings.Contains(help, "--strict-config") || !strings.Contains(help, "--print-startup-config") {
-			checks = append(checks, check{"config", "skip", "strict configuration probe unavailable"})
-		} else {
-			_, e := values.Decode(run("app-server", "--strict-config", "--print-startup-config"))
-			add("config", "Codex startup config in this directory", e == nil)
+		if supports("config", []string{"app-server", "--help"}, []string{"--strict-config", "--print-startup-config"}) {
+			raw, err := run("app-server", "--strict-config", "--print-startup-config")
+			_, e := values.Decode(raw)
+			add("config", "Codex startup config in this directory", err == nil && e == nil)
 		}
 		add("mcp", "MCP sample replay, not the active session", replay(id))
 	case "kiro":
 		ok := true
 		for _, s := range []string{"tui", "lite"} {
-			flags, _ := values.Decode(run("settings", "chat.statusLine."+s, "--format", "json"))
+			raw, e := run("settings", "chat.statusLine."+s, "--format", "json")
+			flags, decodeErr := values.Decode(raw)
+			ok = ok && e == nil && decodeErr == nil
 			for _, k := range []string{"usage", "credits", "sessionCredits"} {
 				ok = ok && flags[k] == true
 			}
 		}
 		add("settings", "Kiro usage switches for tui and lite", ok)
 	case "kimi":
-		if !strings.Contains(strings.ToLower(string(run("--help"))), "doctor") || !strings.Contains(strings.ToLower(string(run("doctor", "--help"))), "tui") {
-			checks = append(checks, check{"toolbar", "skip", "Kimi toolbar check unavailable"})
-		} else {
+		if supports("toolbar", []string{"--help"}, []string{"doctor"}) && supports("toolbar", []string{"doctor", "--help"}, []string{"tui"}) {
 			_, e := probe(exe, "", nil, nil, "doctor", "tui")
 			add("toolbar", "Kimi toolbar validation", e == nil)
 		}
@@ -231,6 +259,9 @@ func doctor(o options) int {
 			inspection := integration.Inspect(p.ID)
 			exe := p.Executable()
 			issues := []string{}
+			if inspection.Issue != "" {
+				issues = append(issues, inspection.Issue)
+			}
 			v := ""
 			if exe == "" {
 				if o.provider != "all" || inspection.Configured || integration.HasRecords(p.ID) || p.ID == "codex" && integration.HasRecords("codex-footer") {
@@ -263,6 +294,11 @@ func doctor(o options) int {
 					state = "not installed"
 				}
 				fmt.Printf("%s: %s %s; %s\n", p.ID, v, state, inspection.Detail)
+				for _, name := range []string{p.ID, "codex-footer"} {
+					if r, ok := inspection.Records[name]; ok && r.Reason != "absent" {
+						fmt.Printf("  recovery %s: %s\n", name, r.Reason)
+					}
+				}
 				for _, issue := range issues {
 					fmt.Println("  [fail]", issue)
 				}
@@ -285,6 +321,9 @@ func doctor(o options) int {
 				status = 1
 			}
 			report := obj{"id": p.ID, "integration": p.Mode, "available": exe != "", "configured": inspection.Configured, "version": maybe(v), "minimum_version": maybe(p.Minimum), "healthy": len(issues) == 0, "issues": issues, "checks": checks}
+			if inspection.Records != nil {
+				report["recovery_status"] = inspection.Records
+			}
 			if p.ID == "codex" {
 				report["user_selection"] = maybe(inspection.Selection)
 				report["native_configured"] = inspection.Native

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -109,6 +111,60 @@ class Upgrade(unittest.TestCase):
         self.invoke(sys.executable, "-I", "-B", V1 / "bin/llm-hud", "codex-footer", "restore")
         self.invoke(sys.executable, "-I", "-B", V1 / "bin/llm-hud", "uninstall")
         self.check_original()
+
+    def test_kiro_added_after_first_install_survives_downgrade(self):
+        for surface in ("tui", "lite"):
+            key = "chat.statusLine." + surface
+            with self.subTest(surface=surface):
+                self.paths["kiro"].write_text("{}")
+                legacy = (sys.executable, "-I", "-B", V1 / "bin/llm-hud")
+                self.invoke(*legacy, "install", "--provider", "kiro")
+                settings = json.loads(self.paths["kiro"].read_text())
+                settings[key]["time"] = True
+                self.paths["kiro"].write_text(json.dumps(settings))
+                self.install_go("--provider", "kiro")
+                self.invoke(*legacy, "uninstall", "--provider", "kiro")
+                self.assertEqual(json.loads(self.paths["kiro"].read_text()), {key: {"time": True}})
+
+    def test_identical_program_repairs_permissions_after_ownership_check(self):
+        self.install_go("--binary-only")
+        original = self.launcher.read_bytes()
+        self.launcher.chmod(0o600)
+        self.install_go("--binary-only")
+        self.assertEqual(self.launcher.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.launcher.read_bytes(), original)
+        self.assertEqual(self.invoke(self.launcher, "--version").strip(), "llm-hud " + VERSION)
+        self.launcher.rename(self.home / "saved")
+        self.launcher.symlink_to(self.home / "saved")
+        self.invoke("sh", ROOT / "install.sh", "--binary-only", code=1)
+        self.assertTrue(self.launcher.is_symlink())
+
+    def test_download_examples_fail_closed(self):
+        fake = self.home / "curl"
+        fake.write_text("""#!/bin/sh
+for file in "$@"; do :; done
+case "$MODE" in
+  37) exit 37 ;;
+  18) echo 'touch "$HOME/truncated-was-run"' > "$file"; exit 18 ;;
+  71) echo 'exit 71' > "$file"; exit 0 ;;
+esac
+exit 99
+""")
+        fake.chmod(0o755)
+        self.env["PATH"] = str(self.home) + os.pathsep + self.env["PATH"]
+        for page in ("README.md", "docs/installation.md", "docs/releases/2.0.0.md"):
+            snippets = re.findall(r"```(?:ba)?sh\n(.*?)\n```", (ROOT / page).read_text(), re.S)
+            downloads = [snippet for snippet in snippets if "curl " in snippet]
+            self.assertTrue(downloads, page)
+            for snippet in downloads:
+                for shell in ("sh", "bash", "zsh"):
+                    if shutil.which(shell):
+                        for code in (37, 18, 71):
+                            with self.subTest(page=page, shell=shell, code=code):
+                                self.env["MODE"] = str(code)
+                                self.invoke(shell, "-c", snippet, code=code)
+                                self.assertFalse(self.launcher.exists())
+                                self.assertFalse((self.home / "truncated-was-run").exists())
 
     def test_install_scope_and_foreign_file(self):
         before = self.snapshot()

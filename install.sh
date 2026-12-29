@@ -28,6 +28,9 @@ case "$(uname -m)" in
 esac
 suffix=
 if [ "$os" = windows ]; then suffix=.exe; fi
+if [ -z "${HOME:-}" ] && { [ -z "${LLM_HUD_BIN_DIR:-}" ] || [ -z "${LLM_HUD_INSTALL_DIR:-}" ]; }; then
+  fail "HOME is required to infer installation directories."
+fi
 bin_dir=${LLM_HUD_BIN_DIR:-"$HOME/.local/bin"}
 install_dir=${LLM_HUD_INSTALL_DIR:-"$HOME/.local/share/llm-hud"}
 if [ "$os" = windows ]; then

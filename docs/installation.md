@@ -4,13 +4,21 @@
 
 ## 使用 2.0.0 发行文件
 
+**升级前**请先核对[原有安装和配置路径](#从-13-升级)。脚本和自动化环境要提供可用的绝对主目录。
+
 [GitHub Release](https://github.com/codermali/llm-hud/releases/tag/v2.0.0) 提供六个可执行文件、`install.sh`、`SHA256SUMS` 和 `NOTICE.txt`。安装脚本会选择平台、校验文件并检查版本。只希望配置一个客户端时，以下命令可直接接入 Codex。
 
 ```bash
-curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh | sh -s -- --provider codex
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -f "$work/install.sh"; rmdir "$work"' EXIT
+  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh -o "$work/install.sh"
+  sh "$work/install.sh" --provider codex
+)
 ```
 
-把最后的 `--provider codex` 换成 `--binary-only` 只安装程序。不带参数会自动配置所有检测到的受管客户端。运行 `llm-hud install --dry-run` 可以只读查看配置计划。
+把安装命令的 `--provider codex` 换成 `--binary-only` 只安装程序。不带参数会自动配置所有检测到的受管客户端。运行 `llm-hud install --dry-run` 可以只读查看配置计划。
 
 | 系统 | Intel 或 AMD 64 位 | ARM64 |
 | --- | --- | --- |
@@ -47,13 +55,16 @@ if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
 
 发行脚本内嵌版本标签。它从该标签下载可执行文件和清单，核对摘要与版本后安装。建议自动化脚本固定标签。`releases/latest/download/install.sh` 始终跟随 GitHub 标记的最新正式版。旧版脚本可能忽略新参数。
 
+请先确认下载成功再运行安装器。若把下载直接通过管道交给 Shell，某些环境会把下载失败当成安装成功。
+
 ## 从 1.3 升级
 
 1. 先保留原有配置、`~/.config/llm-hud` 和旧运行时，继续使用原来的安装和配置路径。在 Windows 上如用过托管的 Codex MCP 底栏，先用旧版执行 `llm-hud codex-footer restore`，再关闭客户端。手工注册的服务需要自行核对命令路径。
 2. 安装新程序。可以按[首页步骤](../README.md#先预览再接入)使用 `--binary-only`，或运行校验后的程序并传入 `self-install`。替换已有托管文件前会保存备份。Windows 的新文件名为 `llm-hud.exe`，原有的同名无扩展名脚本可能仍在，请用明确的 `.exe` 路径检查版本。
 3. 用新程序执行 `llm-hud --version` 和 `llm-hud install --dry-run`。对需要更新路径的客户端分别执行 `llm-hud install --provider <名称>`，避免接入其他工具。旧版 Python 直接启动命令、从仓库配置的命令和 Windows 的脚本路径都应重点核对。
 4. 用 `llm-hud doctor --provider <名称>` 检查结果。需要图形底栏时运行 `llm-hud codex-footer enable`，重新启动 Codex 并通过 `/statusline` 核实。
-5. 需要回退时先关闭客户端，保留当前程序和恢复记录。确认原运行时和解释器可用后，按安装时打印的路径还原备份到原位置。Windows 若保留了 1.x 脚本可改回原入口。对曾更新过路径的客户端重新核对设置。
+5. 若 Kiro 在初装时没有对应的界面设置，之后添加过 `time` 等个人开关并用 2.0.0 重装，旧版可能拒绝读取记录。请先参考[Kiro 回退说明](recovery.md#kiro-回退)。
+6. 需要回退时先关闭客户端，保留当前程序和恢复记录。确认原运行时和解释器可用后，按安装时打印的路径还原备份到原位置。Windows 若保留了 1.x 脚本可改回原入口。对曾更新过路径的客户端重新核对设置。
 
 ## 环境变量
 
@@ -69,6 +80,12 @@ if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
 | `NO_COLOR` | 非空时禁用 LLM HUD 终端颜色和 MCP 底栏自定义颜色 | `render`、`watch` 和 `preview` 也可传 `--no-color`。`watch` 输出到管道时自动关闭颜色 |
 
 2.0.0 不再使用 `LLM_HUD_PYTHON`、`LLM_HUD_TARBALL_URL`、`LLM_HUD_CHECKSUM_URL`。
+
+### 主目录和工作目录
+
+在定时任务和精简环境中，使用绝对的 `HOME` 或 `LLM_HUD_HOME`。Windows 可使用 `USERPROFILE`。若不依赖主目录，需显式指定绝对的 `LLM_HUD_STATE_DIR` 和所选客户端配置路径。外观预览的 `--config` 仍支持相对路径。
+
+2.0.0 直接运行 CLI 时，如果缺少主目录，可能误写当前工作目录。当前源码在无法推导安全目标时会拒绝修改，基础渲染仍可工作。
 
 ## 客户端配置路径
 

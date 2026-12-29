@@ -84,6 +84,10 @@ func (r Renderer) paint(s, tone string) string {
 }
 func (r Renderer) header(s Snapshot, width int) string {
 	var fields []string
+	reserved := 0
+	if s.GroupID != "" {
+		reserved = Width(clean(s.Model)) + 3
+	}
 	for _, k := range r.Style.Header {
 		var part, tone string
 		switch k {
@@ -91,6 +95,7 @@ func (r Renderer) header(s Snapshot, width int) string {
 			part = s.Provider
 			tone = r.Style.Palette["accent"]
 		case "model":
+			reserved = 0
 			part = s.Model
 			if part != "" && r.Style.Effort && s.Effort != "" {
 				part += " " + s.Effort
@@ -103,15 +108,17 @@ func (r Renderer) header(s Snapshot, width int) string {
 		if part == "" {
 			continue
 		}
+		gap := 0
 		if len(fields) > 0 {
-			width -= 3
+			gap = 3
 		}
-		if width < 1 {
-			break
+		budget := width - gap - reserved
+		if budget <= 0 {
+			continue
 		}
-		val := trimLeft(part, width)
+		val := trimLeft(part, budget)
 		fields = append(fields, r.paint(val, tone))
-		width -= Width(val)
+		width -= gap + Width(val)
 	}
 	return strings.Join(fields, " · ")
 }
@@ -146,7 +153,7 @@ func (r Renderer) reset(w Window) string {
 	if !r.Style.Reset || w.Reset.IsZero() {
 		return ""
 	}
-	if r.Now.After(w.Reset) {
+	if !r.Now.Before(w.Reset) {
 		return "pending"
 	}
 	format := "Mon 15:04"
@@ -157,7 +164,7 @@ func (r Renderer) reset(w Window) string {
 }
 
 func (r Renderer) segment(w Window, cells int, reset bool) (string, string) {
-	missing := w.Missing || (!w.Reset.IsZero() && r.Now.After(w.Reset))
+	missing := w.Missing || (!w.Reset.IsZero() && !r.Now.Before(w.Reset))
 	aged := w.Age >= 2*time.Minute
 	tone := "status-metadata"
 	value := "--"
@@ -271,9 +278,40 @@ func (r Renderer) Render(s Snapshot) string {
 	return strings.Join(append(rows, line), "\n")
 }
 
+// Prefer the transport key over a mutable display name when two groups
+// collide. Reserve the full label before spending the remaining width on cwd.
+func panelLabels(groups []Snapshot, width int) []string {
+	labels := make([]string, len(groups))
+	counts := map[string]int{}
+	for i, s := range groups {
+		labels[i] = first(clean(s.Model), clean(s.GroupID), "codex")
+		counts[strings.ToLower(labels[i])]++
+	}
+	used := map[string]bool{}
+	for i, s := range groups {
+		label := labels[i]
+		if counts[strings.ToLower(label)] > 1 && clean(s.GroupID) != "" {
+			label += " [" + clean(s.GroupID) + "]"
+		}
+		if Width(label) > width || used[strings.ToLower(label)] {
+			label = trimLeft(label+fmt.Sprintf(" #%d", i+1), width)
+		}
+		labels[i] = label
+		used[strings.ToLower(label)] = true
+	}
+	return labels
+}
+
 func (r Renderer) Panel(groups []Snapshot, cwd string, width int) string {
-	if len(groups) > 1 && !slices.Contains(r.Style.Header, "model") {
-		r.Style.Header = append(slices.Clone(r.Style.Header), "model")
+	if width < 1 {
+		width = 120
+	}
+	var labels []string
+	if len(groups) > 1 {
+		if !slices.Contains(r.Style.Header, "model") {
+			r.Style.Header = append(slices.Clone(r.Style.Header), "model")
+		}
+		labels = panelLabels(groups, width)
 	}
 	var blocks []string
 	for i, s := range groups {
@@ -281,8 +319,11 @@ func (r Renderer) Panel(groups []Snapshot, cwd string, width int) string {
 		if i == 0 {
 			s.Dir = cwd
 		}
-		if len(groups) > 1 && s.Model == "" {
-			s.Model = "codex"
+		if labels != nil {
+			s.Model = labels[i]
+			s.GroupID = first(s.GroupID, "codex")
+		} else {
+			s.GroupID = ""
 		}
 		blocks = append(blocks, r.Render(s))
 	}

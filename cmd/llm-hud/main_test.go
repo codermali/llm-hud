@@ -18,6 +18,38 @@ import (
 
 func TestMain(m *testing.M) {
 	if os.Getenv("LLM_HUD_TEST_CHILD") == "1" {
+		if len(os.Args) == 2 && os.Args[1] == "delegate-sleeper" {
+			marker := os.Getenv("LLM_HUD_TEST_MARKER")
+			if marker == "" || os.WriteFile(marker+".started", nil, 0600) != nil {
+				os.Exit(1)
+			}
+			time.Sleep(1200 * time.Millisecond)
+			if os.WriteFile(marker+".finished", nil, 0600) != nil {
+				os.Exit(1)
+			}
+			os.Exit(0)
+		}
+		if fixture := os.Getenv("LLM_HUD_TEST_HELP"); fixture != "" && len(os.Args) > 1 {
+			if os.Args[1] == "--version" {
+				fmt.Fprintln(os.Stderr, "private-client 2.4.1 marker-secret")
+				if fixture == "version-fail" {
+					os.Exit(19)
+				}
+				os.Exit(0)
+			}
+			if os.Args[len(os.Args)-1] == "--help" {
+				switch fixture {
+				case "failed":
+					fmt.Fprintln(os.Stderr, "marker-secret")
+					os.Exit(42)
+				case "missing":
+					fmt.Println("usage: other switches")
+				case "overflow":
+					fmt.Println(strings.Repeat("x", 9<<20))
+				}
+				os.Exit(0)
+			}
+		}
 		if len(os.Args) > 1 && os.Args[1] == "app-server" {
 			dec, enc := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
 			for {

@@ -10,8 +10,18 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 )
+
+const MaxFileBytes = 32 << 20
+
+func CheckSize(data []byte) error {
+	if len(data) > MaxFileBytes {
+		return errors.New("file exceeds 32 MiB limit")
+	}
+	return nil
+}
 
 var ErrChanged = errors.New("file changed outside LLM HUD; kept external edits")
 
@@ -82,18 +92,15 @@ func Read(path string, managed bool) (File, error) {
 	if !os.SameFile(stat, current) || !current.Mode().IsRegular() {
 		return f, ErrChanged
 	}
-	const maximum = 32 << 20
-	f.Data, err = io.ReadAll(io.LimitReader(in, maximum+1))
+	f.Data, err = io.ReadAll(io.LimitReader(in, MaxFileBytes+1))
 	if err != nil {
 		return f, err
 	}
-	if len(f.Data) > maximum {
-		return f, errors.New("configuration exceeds 32 MiB")
+	if err = CheckSize(f.Data); err != nil {
+		return f, err
 	}
 	f.Exists = true
-	if !managed {
-		f.mode = stat.Mode().Perm()
-	}
+	f.mode = current.Mode().Perm()
 	return f, nil
 }
 func (f File) Check() error {
@@ -101,7 +108,7 @@ func (f File) Check() error {
 	if err != nil {
 		return err
 	}
-	if f.Exists != now.Exists || f.Target != now.Target || !bytes.Equal(f.Data, now.Data) {
+	if f.Exists != now.Exists || f.Target != now.Target || f.mode != now.mode || !bytes.Equal(f.Data, now.Data) {
 		return ErrChanged
 	}
 	return nil
@@ -126,40 +133,85 @@ func (f File) Remove() error {
 	return nil
 }
 func (f File) Write(data []byte) error {
-	if f.Exists && bytes.Equal(f.Data, data) {
-		return f.Check()
+	_, err := f.Replace(data)
+	return err
+}
+
+// Replace returns the snapshot of the file just published, including the
+// actual permissions. Rollback and journal cleanup must check that snapshot.
+func (f File) Replace(data []byte) (File, error) {
+	mode := f.mode
+	if f.managed {
+		mode = 0600
+	}
+	return f.writeMode(data, mode)
+}
+
+func (f File) writeMode(data []byte, mode fs.FileMode) (File, error) {
+	if err := CheckSize(data); err != nil {
+		return f, err
+	}
+	if f.Exists && bytes.Equal(f.Data, data) && (mode == f.mode || runtime.GOOS == "windows") {
+		return f, f.Check()
 	}
 	dir := filepath.Dir(f.Target)
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+		return f, err
 	}
 	tmp, err := os.CreateTemp(dir, ".llm-hud-*")
 	if err != nil {
-		return err
+		return f, err
 	}
 	defer os.Remove(tmp.Name())
-	if err = tmp.Chmod(f.mode); err == nil {
-		_, err = tmp.Write(data)
+	// Keep the temporary file private until it is complete and the source
+	// permissions have been rechecked.
+	if _, err = tmp.Write(data); err == nil {
+		err = f.Check()
+	}
+	if err == nil {
+		err = tmp.Chmod(mode)
 	}
 	if err == nil {
 		err = tmp.Sync()
 	}
-	closeErr := tmp.Close()
-	if err != nil {
-		return err
+	info, statErr := tmp.Stat()
+	if closeErr := tmp.Close(); err == nil {
+		err = errors.Join(statErr, closeErr)
 	}
-	if closeErr != nil {
-		return closeErr
+	if err != nil {
+		return f, err
 	}
 	if err = f.Check(); err != nil {
-		return err
+		return f, err
 	}
 	if err = os.Rename(tmp.Name(), f.Target); err != nil {
-		return err
+		return f, err
 	}
 	syncDir(dir)
-	return nil
+	f.Data = data
+	f.Exists = true
+	f.mode = info.Mode().Perm()
+	return f, nil
 }
+
+func (f File) Restore(original File) error {
+	if !original.Exists {
+		return f.Remove()
+	}
+	_, err := f.writeMode(original.Data, original.mode)
+	return err
+}
+
+// Publishing an identical owned binary may still need to repair its owner
+// execute bit. Keep any permissions the user already restricted.
+func (f File) PublishExecutable(data []byte) (File, error) {
+	mode := fs.FileMode(0755)
+	if f.Exists && bytes.Equal(f.Data, data) {
+		mode = f.mode | 0100
+	}
+	return f.writeMode(data, mode)
+}
+
 func JSON(data any) ([]byte, error) {
 	out, err := json.MarshalIndent(data, "", "  ")
 	return append(out, '\n'), err
@@ -199,10 +251,4 @@ func Lock(path string) (func(), error) {
 		return nil, ErrChanged
 	}
 	return func() { _ = fd.Close() }, nil
-}
-
-// WriteExecutable publishes a verified executable without following a symlink.
-func (f File) WriteExecutable(data []byte) error {
-	f.mode = 0755
-	return f.Write(data)
 }

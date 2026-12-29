@@ -31,6 +31,11 @@ func validKiroRecord(record obj) bool {
 			return false
 		}
 		for _, segment := range segments {
+			// 2.0.0 could copy *unmanaged* additions to an absent original.
+			// Only that recoverable shape may be normalized on a subsequent install.
+			if _, had := values.Map(row["original_segments"])[segment]; had && row["original_present"] == false {
+				return false
+			}
 			if values.Map(row["installed_segments"])[segment] != true {
 				return false
 			}
@@ -54,7 +59,19 @@ func matchKiro(cfg, record obj, original bool) bool {
 	}
 	return true
 }
+func validateKiroSettings(cfg obj) error {
+	for _, key := range surfaces {
+		field := "chat.statusLine." + key
+		if v, present := cfg[field]; present && !flags(v) {
+			return errors.New(field + " must contain boolean flags")
+		}
+	}
+	return nil
+}
 func (o *operation) kiroPlan(action string) (plan, error) {
+	if err := validateKiroSettings(o.settings); err != nil {
+		return plan{}, err
+	}
 	prev := o.previous
 	if prev != nil && !o.matches(prev, false) && !o.matches(prev, true) {
 		return plan{}, o.conflict("Kiro usage switches")
@@ -65,32 +82,31 @@ func (o *operation) kiroPlan(action string) (plan, error) {
 	for _, key := range surfaces {
 		field := "chat.statusLine." + key
 		raw, present := o.settings[field]
-		if present && !flags(raw) {
-			return plan{}, errors.New(field + " must contain boolean flags")
-		}
+		// Keep the true pre-install snapshot independent of the live, unowned flags.
 		now := values.Map(raw)
 		orig := obj{}
-		maps.Copy(orig, now)
 		wasPresent := present
 		if prev != nil {
 			row := values.Map(values.Map(prev["surfaces"])[key])
 			wasPresent = row["original_present"].(bool)
-			old := values.Map(row["original_segments"])
-			for _, k := range segments {
-				if v, ok := old[k]; ok {
-					orig[k] = v
-				} else {
-					delete(orig, k)
-				}
+			if wasPresent {
+				maps.Copy(orig, values.Map(row["original_segments"]))
 			}
+		} else {
+			maps.Copy(orig, now)
 		}
-		next := maps.Clone(orig)
-		if action == "install" {
-			for _, k := range segments {
+		next := obj{}
+		maps.Copy(next, now)
+		for _, k := range segments {
+			if action == "install" {
 				if now[k] != true {
 					fields = append(fields, field+"."+k)
 				}
 				next[k] = true
+			} else if v, ok := orig[k]; ok {
+				next[k] = v
+			} else {
+				delete(next, k)
 			}
 		}
 		if action == "uninstall" && !wasPresent && len(next) == 0 {

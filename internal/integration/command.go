@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -15,7 +14,6 @@ import (
 )
 
 var simplePath = regexp.MustCompile(`^[a-zA-Z0-9_./:@%+=,-]+$`)
-var hudCommand = regexp.MustCompile(`(?i)(^|[/\\ '"\t])llm[-_]hud(\.exe|\.cmd|\.bat|\.cli)?['"]?\s+render\s+(--no-color\s+)?(agy|claude)(\s+--no-color)?\s*$`)
 
 func renderCommand(id string) (string, error) {
 	path := Launcher()
@@ -99,7 +97,7 @@ func matchCommand(id string, settings, record obj, original bool) bool {
 func delegated(id string, m obj) string {
 	original := values.Map(m["original_status_line"])
 	command := values.Text(original["command"])
-	if (id == "agy" && original["enabled"] == false) || hudCommand.MatchString(command) || command == m["installed_command"] {
+	if (id == "agy" && original["enabled"] == false) || isHUDCommand(command) || command == m["installed_command"] {
 		return ""
 	}
 	return command
@@ -107,6 +105,9 @@ func delegated(id string, m obj) string {
 
 // A broken, foreign, or newer recovery record must not take down rendering.
 func RenderSettings(id string) (int, string) {
+	if checkPaths(id) != nil {
+		return 0, ""
+	}
 	f, e := store.Read(records(id, ".json"), true)
 	if e != nil || !f.Exists {
 		return 0, ""
@@ -150,7 +151,7 @@ func (o *operation) commandPlan(action string) (plan, error) {
 	if e != nil {
 		return plan{}, e
 	}
-	if prev == nil && current != nil && hudCommand.MatchString(values.Text(current["command"])) {
+	if prev == nil && current != nil && isHUDCommand(values.Text(current["command"])) {
 		return plan{}, errors.New("found a HUD command without its recovery record; locate the original backup before reconfiguring")
 	}
 	line := obj{}
@@ -177,6 +178,9 @@ func (o *operation) commandPlan(action string) (plan, error) {
 	line["type"] = "command"
 	line["command"] = cmd
 	next := obj{"schema": schema, "settings_path": o.config.Target, "original_present": present, "original_status_line": original, "installed_command": cmd, "installed_status_line": line}
+	if !commandAvailable(o.id, next) {
+		return plan{}, errors.New("HUD launcher is not executable")
+	}
 	if present {
 		detail += ", preserve original statusLine for recovery"
 	}
@@ -190,20 +194,6 @@ func (o *operation) commandPlan(action string) (plan, error) {
 	}
 	return plan{data: data, next: next, detail: detail}, e
 }
-func commandAvailable(id string, record obj) bool {
-	command := values.Text(record["installed_command"])
-	path := strings.TrimSuffix(command, " render "+id)
-	if id == "agy" {
-		path = strings.TrimPrefix(path, "call ")
-	}
-	path = strings.ReplaceAll(strings.Trim(path, "'\""), `'"'"'`, "'")
-	if strings.Contains(command, " -I -B ") {
-		return hudCommand.MatchString(command)
-	}
-	f, e := os.Stat(path)
-	return e == nil && f.Mode().IsRegular() && (runtime.GOOS == "windows" || f.Mode()&0111 != 0)
-}
-
 func missingRecord(id string) error {
 	return fmt.Errorf("%s recovery record missing; original values unknown, locate your backup", id)
 }

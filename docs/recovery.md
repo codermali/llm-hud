@@ -23,6 +23,13 @@
 - **仍显示 1.x** 时，先直接运行 `"$HOME/.local/bin/llm-hud" --version`。Windows PowerShell 用 `& "$HOME\.local\bin\llm-hud.exe" --version`。如果结果不同，核对 PATH、旧版脚本和 MCP 注册的绝对路径。
 - **安装器拒绝覆盖原文件**时，先核对原文件归属及 `LLM_HUD_INSTALL_DIR` 和 `LLM_HUD_BIN_DIR`。请保留尚未确认归属的文件，必要时另选空目录部署。
 
+## Kiro 回退
+
+若在 2.0.0 中重装过 Kiro，且首次接入之后添加过时间、日期等开关，1.3.0 可能报告 `original_segments` 与 `original_present` 不一致。先保留当前 `cli.json`、`providers/kiro.json` 及同名事务日志，不要用 `--forget` 清理。
+
+- 仍使用已发布的 2.0.0 时，在相同配置路径下用 2.0.0 执行 `llm-hud uninstall --provider kiro`，确认自己的开关保留，再回退并按需接入。
+- 使用含修复的源码构建时，先执行 `llm-hud install --provider kiro --dry-run`。确认后重装该项，可修复此类记录并保留当前非受管开关。若仍报告冲突，先检查备份，不要强行覆盖。
+
 ## 配置发生冲突
 
 **优先保留备份。** 发生冲突后先停止同时写配置的程序，另存当前配置和 LLM HUD 状态目录。默认恢复记录位于 `~/.config/llm-hud/providers/<名称>.json`。可能还存在同名的 `.journal.json` 事务日志。不要把原始文件发到 Issue 内，原配置可能包含自定义命令和私有路径。

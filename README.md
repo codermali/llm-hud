@@ -15,24 +15,34 @@ ctx ████████░░ 82% left  5h ██░░░░░░░░ 2
 
 **2.0.0 使用 Go 编写。** 发行文件可直接运行，无需安装 Go、Python 或 pip。提供 macOS、Linux 和 Windows 的 AMD64、ARM64 版本。WSL 使用 Linux 版，和目标客户端装在同一侧。
 
+运行前请确认主目录可用，尤其是自动化任务。Windows 从 1.x 升级时请先阅读[底栏迁移步骤](docs/installation.md#从-13-升级)。使用 PowerShell 的用户可[直接安装原生程序](docs/installation.md#windows-powershell)。
+
 ### 先预览，再接入
 
-在 macOS、Linux、WSL 或 Windows Git Bash 中，以下命令只部署程序并展示合成样例。不会改动客户端设置。
+在 macOS、Linux、WSL 或 Windows Git Bash 中，完整执行下面这段命令。它只部署程序并展示样例，不改动客户端设置。
 
 ```bash
-curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh | sh -s -- --binary-only
-"$HOME/.local/bin/llm-hud" --version
-"$HOME/.local/bin/llm-hud" preview --columns 88
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -f "$work/install.sh"; rmdir "$work"' EXIT
+  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh -o "$work/install.sh"
+  sh "$work/install.sh" --binary-only
+  hud="$HOME/.local/bin/llm-hud"
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) hud="$hud.exe" ;; esac
+  "$hud" --version
+  "$hud" preview --columns 88
+)
 ```
 
-Windows 从 1.x 升级时请先阅读[底栏迁移步骤](docs/installation.md#从-13-升级)。使用 PowerShell 的用户可[直接安装原生程序](docs/installation.md#windows-powershell)。
-
-以 Codex 为例，先核对将要改动的字段，再应用并检查结果。随后重新打开 Codex。
+确认安装成功后再执行下一步。Windows Git Bash 用户若保留着 1.x 脚本，请明确使用 `llm-hud.exe`。以 Codex 为例，先核对将要改动的字段，再应用并检查结果。随后重新打开 Codex。
 
 ```bash
-"$HOME/.local/bin/llm-hud" install --provider codex --dry-run
-"$HOME/.local/bin/llm-hud" install --provider codex
-"$HOME/.local/bin/llm-hud" doctor --provider codex
+hud="$HOME/.local/bin/llm-hud"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) hud="$hud.exe" ;; esac
+"$hud" install --provider codex --dry-run
+"$hud" install --provider codex
+"$hud" doctor --provider codex
 ```
 
 将 `~/.local/bin` 加入 PATH 后可直接使用 `llm-hud`。把 `codex` 换成 `claude`、`agy` 或 `kiro` 即可指定其他客户端。显式指定客户端会写入其配置，即使尚未安装该 CLI。Claude 和 Antigravity 可能继续调用旧状态栏命令并传入相同的会话数据，预览会注明是否串联。
@@ -42,7 +52,13 @@ Windows 从 1.x 升级时请先阅读[底栏迁移步骤](docs/installation.md#�
 如果希望在安装时自动接入所有检测到的受管客户端，使用下面的命令。安装器会备份受管字段的原值。Kimi 只做检测。
 
 ```bash
-curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh | sh
+(
+  set -eu
+  work=$(mktemp -d)
+  trap 'rm -f "$work/install.sh"; rmdir "$work"' EXIT
+  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh -o "$work/install.sh"
+  sh "$work/install.sh"
+)
 ```
 
 程序已安装时，只需执行 `llm-hud install`。从源码构建见[开发指南](CONTRIBUTING.md#开发环境)。

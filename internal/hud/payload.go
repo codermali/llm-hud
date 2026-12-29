@@ -15,6 +15,7 @@ import (
 
 type Snapshot struct {
 	Provider, Model, Effort, Dir string
+	GroupID                      string
 	Windows                      []Window
 	Width                        int
 }
@@ -80,10 +81,10 @@ func FromPayload(id string, p object, width, padding int, now time.Time) Snapsho
 		s.Provider = "Antigravity"
 		s.Model = first(s.Model, text(model["id"]))
 		s.Effort = first(text(model["effort"]), s.Effort)
-		if name, end, ok := strings.Cut(s.Model, " ("); ok && strings.HasSuffix(end, ")") {
-			suffix := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(end, ")")))
+		if i := strings.LastIndex(s.Model, " ("); i > 0 && s.Effort != "" && strings.HasSuffix(s.Model, ")") {
+			suffix := strings.ToLower(strings.TrimSpace(s.Model[i+2 : len(s.Model)-1]))
 			if strings.EqualFold(suffix, s.Effort) || strings.EqualFold(s.Effort, "xhigh") && (suffix == "extra" || suffix == "extra high") {
-				s.Model = name
+				s.Model = strings.TrimSpace(s.Model[:i])
 			}
 		}
 		if n, _ := values.Int(p["terminal_width"]); n > 0 {
@@ -312,25 +313,28 @@ func Groups(p object) []Snapshot {
 		name string
 	}
 	var sorted []row
-	for id, raw := range groups {
+	for key, raw := range groups {
 		g := values.Map(raw)
 		ws := codexWindows(g, false)
 		if len(ws) == 0 {
 			continue
 		}
 		name := text(g["limitName"])
-		id = first(text(g["limitId"]), id)
+		id := first(text(g["limitId"]), key)
 		if name == "" && id != "codex" {
 			name = id
 		}
-		sorted = append(sorted, row{Snapshot{Provider: "Codex", Model: name, Windows: ws}, slices.ContainsFunc(ws, func(w Window) bool { return w.Label == "5h" }), strings.ToLower(first(name, id))})
+		sorted = append(sorted, row{Snapshot{Provider: "Codex", Model: name, Windows: ws, GroupID: key}, slices.ContainsFunc(ws, func(w Window) bool { return w.Label == "5h" }), strings.ToLower(first(name, id))})
 	}
 	sort.Slice(sorted, func(i, j int) bool {
 		a, b := sorted[i], sorted[j]
 		if a.five != b.five {
 			return a.five
 		}
-		return a.name < b.name
+		if a.name != b.name {
+			return a.name < b.name
+		}
+		return a.s.GroupID < b.s.GroupID
 	})
 	var result []Snapshot
 	for _, r := range sorted {

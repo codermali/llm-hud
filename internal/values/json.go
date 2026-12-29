@@ -14,9 +14,58 @@ import (
 
 type Object = map[string]any
 
+// encoding/json substitutes U+FFFD for isolated UTF-16 surrogates. A
+// configuration edit must reject lossy input before touching any fields.
+// Skip escaped backslashes so a literal "\\uD800" remains ordinary text.
+func validSurrogates(data []byte) bool {
+	for {
+		i := bytes.IndexByte(data, '\\')
+		if i < 0 {
+			return true
+		}
+		data = data[i:]
+		if len(data) < 2 {
+			return false
+		}
+		if data[1] != 'u' {
+			data = data[2:]
+			continue
+		}
+		if len(data) < 6 {
+			return false
+		}
+		if data[2] != 'd' && data[2] != 'D' {
+			data = data[6:]
+			continue
+		}
+		unit, err := strconv.ParseUint(string(data[2:6]), 16, 16)
+		if err != nil {
+			return false
+		}
+		data = data[6:]
+		switch {
+		case unit < 0xd800:
+			continue
+		case unit >= 0xdc00:
+			return false
+		}
+		if len(data) < 6 || data[0] != '\\' || data[1] != 'u' {
+			return false
+		}
+		low, err := strconv.ParseUint(string(data[2:6]), 16, 16)
+		if err != nil || low < 0xdc00 || low > 0xdfff {
+			return false
+		}
+		data = data[6:]
+	}
+}
+
 func Decode(data []byte) (Object, error) {
 	if !utf8.Valid(data) {
 		return nil, errors.New("invalid UTF-8")
+	}
+	if !validSurrogates(data) {
+		return nil, errors.New("invalid Unicode escape or unpaired surrogate")
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()

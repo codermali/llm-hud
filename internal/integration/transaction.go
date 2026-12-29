@@ -79,7 +79,10 @@ func readState(id, target string) (store.File, obj, error) {
 	}
 	return f, record, validate(id, record, target)
 }
-func load(id string, recoverJournal bool) (*operation, error) {
+func readConfiguration(id string) (*operation, error) {
+	if err := checkPaths(id); err != nil {
+		return nil, err
+	}
 	o := &operation{id: id}
 	var err error
 	o.config, err = store.Read(configPath(id), false)
@@ -96,6 +99,14 @@ func load(id string, recoverJournal bool) (*operation, error) {
 		if err != nil {
 			return nil, fmt.Errorf("cannot read %s: %w", o.config.Path, err)
 		}
+	}
+	return o, nil
+}
+
+func load(id string, recoverJournal bool) (*operation, error) {
+	o, err := readConfiguration(id)
+	if err != nil {
+		return nil, err
 	}
 	o.state, o.previous, err = readState(id, o.config.Target)
 	if err != nil {
@@ -154,7 +165,7 @@ func writeRecord(f store.File, m obj) error {
 	if m == nil {
 		return f.Remove()
 	}
-	data, err := store.JSON(m)
+	data, err := encodeRecord(m)
 	if err != nil {
 		return err
 	}
@@ -196,7 +207,14 @@ func (o *operation) recover() error {
 		if prev == nil {
 			return errors.New("journal missing previous state")
 		}
-		if !o.matches(prev, true) || o.matches(prev, false) {
+		restored := o.matches(prev, true)
+		if o.id == "codex" {
+			restored, e = codexRestoreComplete(o.settings, prev, j)
+			if e != nil {
+				return e
+			}
+		}
+		if !restored || o.matches(prev, false) {
 			desired = prev
 		}
 	default:
@@ -211,49 +229,105 @@ func (o *operation) recover() error {
 	return o.journal.Remove()
 }
 
-// Use the same operation order and journal format as 1.x so either version
-// can recover an interrupted upgrade. Only replace files that actually change.
-func (o *operation) commit(p plan, configChanged, stateChanged bool) error {
+// Preflight the exact bytes that will be published. In particular, indenting
+// and escaping JSON, or embedding two records in a journal, can cross a read
+// limit even though each input was individually valid.
+type transaction struct {
+	config, state, journal      []byte
+	configChanged, stateChanged bool
+	uninstall                   bool
+}
+
+func encodeRecord(record obj) ([]byte, error) {
+	if record == nil {
+		return nil, nil
+	}
+	data, err := store.JSON(record)
+	if err != nil {
+		return nil, err
+	}
+	if err = store.CheckSize(data); err != nil {
+		return nil, err
+	}
+	if _, err = values.Decode(data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func (o *operation) preflight(p plan) (transaction, error) {
+	tx := transaction{config: p.data, configChanged: !bytes.Equal(p.data, o.config.Data), uninstall: p.next == nil}
+	if err := store.CheckSize(p.data); err != nil {
+		return tx, fmt.Errorf("client configuration: %w", err)
+	}
+	if err := validate(o.id, p.next, o.config.Target); err != nil {
+		return tx, err
+	}
+	var err error
+	tx.state, err = encodeRecord(p.next)
+	if err != nil {
+		return tx, fmt.Errorf("recovery record: %w", err)
+	}
+	prev, err := store.JSON(o.previous)
+	if err != nil {
+		return tx, err
+	}
+	tx.stateChanged = (o.previous != nil || p.next != nil) && !bytes.Equal(prev, tx.state)
+	if !tx.configChanged && !tx.stateChanged {
+		return tx, nil
+	}
+	op := "install"
+	if tx.uninstall {
+		op = "uninstall"
+	}
+	journal := obj{"schema": 1, "op": op, "previous_state": o.previous, "pending_state": p.next}
+	if o.id == "codex" && tx.uninstall {
+		restored, err := parseTOML(p.data)
+		if err != nil {
+			return tx, err
+		}
+		journal["restored_status_line"] = values.Map(restored["tui"])["status_line"]
+	}
+	tx.journal, err = encodeRecord(journal)
+	if err != nil {
+		return tx, fmt.Errorf("transaction journal: %w", err)
+	}
+	return tx, nil
+}
+
+// Keep 1.x ordering. If rollback fails the journal must remain for recovery.
+func (o *operation) commit(tx transaction) error {
 	if err := o.config.Check(); err != nil {
 		return err
 	}
 	if err := o.state.Check(); err != nil {
 		return err
 	}
-	op := "install"
-	if p.next == nil {
-		op = "uninstall"
-	}
-	j := obj{"schema": 1, "op": op, "previous_state": o.previous, "pending_state": p.next}
-	if err := writeRecord(o.journal, j); err != nil {
+	journal, err := o.journal.Replace(tx.journal)
+	if err != nil {
 		return err
 	}
-	journal := o.journal
-	journal.Data, _ = store.JSON(j)
-	journal.Exists = true
-	if stateChanged && p.next != nil {
-		if err := writeRecord(o.state, p.next); err != nil {
+	var pending store.File
+	if tx.stateChanged && !tx.uninstall {
+		pending, err = o.state.Replace(tx.state)
+		if err != nil {
 			return errors.Join(err, journal.Remove())
 		}
 	}
-	var err error
-	if configChanged {
-		err = o.config.Write(p.data)
+	if tx.configChanged {
+		err = o.config.Write(tx.config)
 	} else {
 		err = o.config.Check()
 	}
 	if err != nil {
-		if stateChanged && p.next != nil {
-			pending := o.state
-			pending.Data, _ = store.JSON(p.next)
-			pending.Exists = true
-			if restore := writeRecord(pending, o.previous); restore != nil {
+		if tx.stateChanged && !tx.uninstall {
+			if restore := pending.Restore(o.state); restore != nil {
 				return errors.Join(err, restore)
 			}
 		}
 		return errors.Join(err, journal.Remove())
 	}
-	if p.next == nil {
+	if tx.uninstall {
 		if err = o.state.Remove(); err != nil {
 			return err
 		}
@@ -291,6 +365,9 @@ func Apply(id, action string, dry bool) (Result, error) {
 		}
 		return Result{"builtin", "Keep the built-in Kimi toolbar. Use /usage to check quota."}, nil
 	}
+	if err := checkPaths(id); err != nil {
+		return Result{}, err
+	}
 	if !dry {
 		unlock, err := store.Lock(records(clientID(id), ".lock"))
 		if err != nil {
@@ -321,15 +398,11 @@ func Apply(id, action string, dry bool) (Result, error) {
 	if p.skip {
 		return Result{"skipped", p.detail}, nil
 	}
-	configChanged := !bytes.Equal(p.data, o.config.Data)
-	a, _ := store.JSON(o.previous)
-	b, _ := store.JSON(p.next)
-	stateChanged := !bytes.Equal(a, b)
-	if p.next != nil {
-		if err := validate(id, p.next, o.config.Target); err != nil {
-			return Result{}, err
-		}
+	tx, err := o.preflight(p)
+	if err != nil {
+		return Result{}, err
 	}
+	configChanged, stateChanged := tx.configChanged, tx.stateChanged
 	if !configChanged && !stateChanged {
 		return Result{"unchanged", p.detail}, nil
 	}
@@ -345,7 +418,7 @@ func Apply(id, action string, dry bool) (Result, error) {
 		}
 		return Result{"planned", fmt.Sprintf("%s %s (%s). %s recovery record %s", op(configChanged, o.config.Exists), o.config.Path, p.detail, op(stateChanged, o.state.Exists), o.state.Path)}, nil
 	}
-	if err = o.commit(p, configChanged, stateChanged); err != nil {
+	if err = o.commit(tx); err != nil {
 		return Result{}, err
 	}
 	if p.next == nil {
@@ -358,6 +431,9 @@ func Apply(id, action string, dry bool) (Result, error) {
 	return Result{"installed", p.detail}, nil
 }
 func HasRecords(id string) bool {
+	if StateDir() == "" {
+		return false
+	}
 	for _, ext := range []string{".json", ".journal.json"} {
 		if _, e := os.Lstat(records(id, ext)); !os.IsNotExist(e) {
 			return true

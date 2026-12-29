@@ -58,6 +58,8 @@ llm-hud doctor --quota --provider agy
 
 `[ok]` 表示对应检查通过，`[skip]` 表示客户端缺少可选检查命令，`[fail]` 表示检查失败。实际失败、指定的客户端不存在或没有可执行的诊断会返回非零。普通 `doctor` 仍允许未安装且没有恢复记录的客户端。
 
+**版本差异**　2.0.0 可能把帮助命令执行失败误报为 `skip`。脚本若依赖某个检查，请确认其 `status` 为 `ok`。当前源码仅在帮助命令正常返回且缺少对应能力时报告 `skip`，探测失败、空响应或超限会报告 `fail`。
+
 ### 机器可读诊断
 
 从 1.3.0 起支持 `doctor --json`。可与 `--provider`、`--live` 和 `--quota` 组合。诊断范围与同参数的文本模式一致。显示配置也会校验，样本回放独立使用默认样式。
@@ -75,9 +77,23 @@ llm-hud doctor --provider codex --live --json
 
 `integration` 描述基础接入方式。Codex 的值为 `native`，即使选中了 MCP 图形底栏也不变。查看实际用户级选择请运行 `llm-hud codex-footer status`。2.0.0 的 Codex 项增加 `user_selection`（用户配置的选择）、`native_configured`（原生字段与记录匹配）、`recovery`（可用的恢复记录类别）和 `session_verified`。本机样本回放不核实当前会话，最后一项为 `false`。自动检查会生成[兼容性报告](../CONTRIBUTING.md#兼容性报告)，分别记录安装与终端测试结果。
 
+#### 源码版的恢复状态
+
+受管客户端增加 `recovery_status`，按 `claude`、`agy`、`kiro`、`codex` 和 `codex-footer` 分开记录。原有 Codex `recovery` 数组列出当前通过只读恢复预检的类别。需要区分没有记录和暂时无法恢复时，请使用下表。无法判断的布尔值为 `null`。
+
+| 字段 | 含义 |
+| --- | --- |
+| `present`、`readable` | 记录是否存在、能否读取和校验 |
+| `matches` | 当前受管字段是否匹配安装记录 |
+| `restorable` | 当前快照是否通过只读恢复预检。正式执行仍会复核路径和写入条件 |
+| `pending` | 是否存在待处理事务日志 |
+| `reason` | 例如 `ready`、`absent`、`already_restored`、`pending`、`invalid_record`、`invalid_config`、`conflict`、`blocked` 或 `blocked_by_peer` |
+
+客户端的 `issues` 还可能包含 `invalid_config` 或以 `recovery_` 开头的恢复异常。未读取到配置时，原生状态请结合 `matches` 判断。诊断只静态核查旧命令的启动程序和脚本，不会运行此前的委托脚本。
+
 ## Claude Code
 
-安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。若有旧命令，最多等待 5 秒并显示其输出，再显示本项目的 HUD。解除集成时恢复原值。
+安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。若有旧命令，最多等待 5 秒并显示其输出，再显示本项目的 HUD。当前源码将委托脚本视为一次性命令，结束时会清理它启动的同组子进程。请将需要长期运行的任务与底栏脚本分开。解除集成时恢复原值。
 
 - 仅在已信任的工作区内执行命令。首轮响应前上下文百分比可能为空，此时隐藏 `ctx`。默认按 `COLUMNS` 减去四列及用户额外边距安排内容。2.0.0 优先保留数值、方向和观测时长，空间不足时缩短或移除进度条。
 - [Claude 状态栏字段](https://code.claude.com/docs/en/statusline#available-data)中，Pro、Max、Ultra 可以分别返回 5 小时或 7 天用量。配置支出上限的网关可以返回 `spend_limit`。HUD 将支出显示为 `spend` 已用百分比，超额时保留超过 100% 的读数，条形图最多填满。
