@@ -23,7 +23,11 @@
 
 - Codex 可先运行 `llm-hud doctor --quota --provider codex` 和 `llm-hud watch codex --once`。只返回周额度时，面板应只显示 `7d`。对照同一时刻的原生底栏与图形底栏，请注意[剩余与已用的区别](#同一额度为什么显示不同)。
 - Antigravity 可将 `llm-hud doctor --quota --provider agy` 的窗口数与 `agy usage` 核对，再分别查看当前模型所属组的底栏。如果查询失败，请先重试客户端自己的用量命令。诊断返回 `0 readable quota window(s)` 表示本次没读到可用窗口，不能据此推断余额为零。
-- Claude Code 和 Kimi 用各自的 `/usage` 核对。Kiro 可用 `/usage` 对照底栏里的用量和 Credits，注意百分比的显示精度。若 Kimi 只显示会话或上下文用量，不能用它推算订阅余额。请勿在公开问题中粘贴账号原始输出。
+- Claude Code 可用 `/usage` 核对当前套餐提供的窗口。合成输入能检查[显示与重置逻辑](verification.md#claude-code-额度逻辑)，无法验证真实套餐余额。
+- Kiro 可用 `/usage` 对照底栏的用量和剩余 Credits。底栏可能将详情中的百分比取整。
+- Kimi 可用 `/status` 和 `/usage` 核对会话信息。使用 API Key 且没有订阅套餐时，[无需检查套餐额度](#kimi-code-cli)。
+
+请勿在公开问题中粘贴账号原始输出。
 
 ### LLM HUD 2.0.1
 
@@ -241,4 +245,8 @@ llm-hud watch codex --once --no-color
 
 ## Kimi Code CLI
 
-只检测 `kimi`，不修改 `tui.toml`。目前[外部命令](https://moonshotai.github.io/kimi-code/en/configuration/config-files.html)只有 300 ms，取首行输出，收到的字段不能完整覆盖内置目标、任务和提示。使用 [`/usage`](https://moonshotai.github.io/kimi-code/en/reference/slash-commands.html) 查看可用额度，数据由登录方式与服务商决定。
+LLM HUD 保留 Kimi 的内置工具栏，不修改 `tui.toml`。目前[外部命令](https://moonshotai.github.io/kimi-code/en/configuration/config-files.html)只有 300 ms，取首行输出，收到的字段不能完整覆盖内置目标、任务和提示。
+
+使用 `/status` 查看会话信息，使用 [`/usage`](https://moonshotai.github.io/kimi-code/en/reference/slash-commands.html) 查看客户端提供的用量。**使用 API Key 且未订阅套餐时，套餐额度不适用。** 只看到会话用量和上下文属于正常情况。这些数据不能用来推算 API 账户余额或费用。
+
+可用 `llm-hud doctor --provider kimi --live` 检查内置工具栏配置。如果当前客户端缺少这项检查命令，诊断会标为 `skip`。`doctor --quota` 仅支持 Codex 和 Antigravity。

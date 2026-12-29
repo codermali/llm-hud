@@ -82,11 +82,11 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) hud="$hud.exe" ;; esac
 | Codex CLI | 配置原生 `tui.status_line` | 模型、目录、上下文与可用额度。可选会话内图形底栏和独立额度面板 |
 | Antigravity CLI（`agy`） | 配置 `statusLine` 命令 | 模型与推理强度、目录、上下文、当前模型的比例或计数额度 |
 | Kiro CLI（`kiro-cli`） | 开启原生用量字段 | 套餐用量、剩余 Credits 和会话 Credits |
-| Kimi Code CLI（`kimi`） | 只检测，保留内置工具栏 | 保留目标、任务和提示等信息，额度可用 `/usage` 查看 |
+| Kimi Code CLI（`kimi`） | 只检测，保留内置工具栏 | 用 `/usage` 查看会话用量。使用 API Key 且没有订阅套餐时，[套餐额度不适用](docs/compatibility.md#kimi-code-cli) |
 
 账号、套餐和会话状态决定可见字段。首轮响应前可能没有上下文或额度，只显示周额度也可能是正常情况。Claude 图形条上的 `·8m` 表示本机约八分钟前见过相同读数，`↻ pending` 表示已过重置时间，正在等待新数据。
 
-[查看版本、字段说明及实测范围](docs/compatibility.md)
+[核对各客户端的额度读数](docs/compatibility.md#在自己的账号上核对额度) · [查看版本、字段说明及实测范围](docs/compatibility.md)
 
 ## 预览和诊断
 

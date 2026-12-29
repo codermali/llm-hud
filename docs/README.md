@@ -8,7 +8,8 @@
 | 从旧版迁移 | [从 2.0.1 升级](installation.md#从-201-升级) · [从 2.0.0 升级](installation.md#从-200-升级) · [1.3 升级和回退](installation.md#从-13-升级) · [配置路径](installation.md#客户端配置路径) |
 | 调整外观 | [离线预览、字段顺序和颜色](appearance.md) |
 | 在 Codex 里显示图形条 | [会话内底栏](compatibility.md#可选的会话内图形底栏) · [客户端能力和验证范围](compatibility.md#支持范围) |
-| 排查读数与配置 | [本机诊断](compatibility.md#本机诊断) · [JSON 字段](compatibility.md#机器可读诊断) · [常见问题](recovery.md) |
+| 核对额度 | [各客户端的核对方法](compatibility.md#在自己的账号上核对额度) · [Kimi 使用 API Key 时的用量](compatibility.md#kimi-code-cli) |
+| 排查配置与诊断 | [本机诊断](compatibility.md#本机诊断) · [JSON 字段](compatibility.md#机器可读诊断) · [常见问题](recovery.md) |
 | 撤回改动 | [处理冲突](recovery.md#配置发生冲突) · [完整移除](recovery.md#完整移除) |
 
 ## 版本记录

@@ -12,7 +12,8 @@
 | Codex 显示 MCP 初始化失败 | 用 `codex mcp list` 核对名称、路径和参数。若由 LLM HUD 管理，先按下文恢复选择。仅对自己手动注册的服务执行[手动移除步骤](compatibility.md#可选的会话内图形底栏) |
 | 只有周额度或没有条形图 | 先核实客户端是否提供相应窗口。Codex 可运行 `llm-hud watch codex --once --no-color`，Claude 使用 `/usage`，Antigravity 使用 `agy usage`。新会话首次收到响应前可能没有统计值 |
 | Kiro 没有 Credits | 检查套餐是否显示该项，以及工作区设置。运行 `kiro-cli settings chat.statusLine.tui --format json`，精简界面将 `tui` 换为 `lite` |
-| Kimi 显示 builtin | 这是预期结果。LLM HUD 不接管 Kimi 工具栏 |
+| Kimi 显示 `builtin` | 这是预期结果。LLM HUD 保留 Kimi 内置工具栏，可用 `llm-hud doctor --provider kimi --live` 检查 |
+| Kimi 的 `/usage` 只有会话用量和上下文 | 使用 API Key 且没有订阅套餐时，套餐额度不适用。无需重装，详见 [Kimi 用量说明](compatibility.md#kimi-code-cli) |
 | 安装器报告部分失败 | 程序和已成功配置的客户端会保留。按具体错误排查后，用 `llm-hud install --provider <名称>` 只重试失败项 |
 
 客户端的最低版本、账号条件和验证范围见[兼容性说明](compatibility.md)。
