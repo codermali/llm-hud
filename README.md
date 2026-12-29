@@ -52,7 +52,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) hud="$hud.exe" ;; esac
   "$hud" doctor --provider codex
 ```
 
-将 `~/.local/bin` 加入 PATH 后可直接使用 `llm-hud`。把 `codex` 换成 `claude`、`agy` 或 `kiro` 即可指定其他客户端。显式指定客户端会写入其配置，即使尚未安装该 CLI。Claude 和 Antigravity 可能继续调用旧状态栏命令并传入相同的会话数据，预览会注明是否串联。
+将 `~/.local/bin` 加入 PATH 后可直接使用 `llm-hud`。把 `codex` 换成 `claude`、`agy` 或 `kiro` 即可指定其他受管客户端。这四种客户端即使尚未安装，也可预先写入配置。Kimi 只做检测。Claude 和 Antigravity 可能继续调用旧状态栏命令并传入相同的会话数据，预览会注明是否串联。
 
 ### 一次配置所有检测到的客户端
 

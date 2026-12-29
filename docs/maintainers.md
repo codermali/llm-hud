@@ -52,7 +52,7 @@ Claude 与 Antigravity 可能委托安装前已有的 status-line 命令，但�
 
 ## 客户端兼容性
 
-`integration.Clients` 统一声明可执行文件、接入模式、指标、可选命令和有依据的基础版本门槛。加入客户端时应同步更新注册表、[兼容性说明](compatibility.md)与离线样本。基础版本检测只用于诊断，安装仍可为尚未安装的客户端预配置。
+`integration.Clients` 统一声明可执行文件、接入模式、指标、可选命令和有依据的基础版本门槛。加入客户端时应同步更新注册表、[兼容性说明](compatibility.md)与离线样本。基础版本检测只用于诊断。受管客户端可在 CLI 安装前预配置。Kimi 使用内置工具栏，显式安装或预览时仅检测命令是否可用。
 
 Codex 的原生设置、MCP 服务和前台 watch 独立。安装器只管理 `tui.status_line`。用户可以手动管理 MCP 注册和 `status_line_provider`。仅显式的 `codex-footer` 命令会切换它们。该命令复用 Codex 配置锁，单独使用 `codex-footer.json`（schema 1）和同名事务日志。记录仅保存原选择、目标选择以及工具创建的注册，禁止删除用户手动添加的服务。服务仅消费当前资源请求的快照，不能从其他会话或额度组补数，也不能主动再开 App Server。协议变更应覆盖资源发现、缺失字段、切换线程、超长消息和 EOF 退出。
 
