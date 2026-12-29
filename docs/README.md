@@ -13,11 +13,12 @@
 
 ## 版本记录
 
+[查看迁移决策、17 项修复和测试覆盖率](verification.md)。日常操作请使用当前版本的指南，历史评审保留当时的复现结果。
+
 - [2.0.1 稳定性修复](releases/2.0.1.md) · [逐项验收与复审](reviews/2026-12-29-v2.0.0-fixes.md)
 - [2.0.0 Go 版](releases/2.0.0.md) · [原审查报告](reviews/2026-12-29-v2.0.0.md)
+- [1.3.0 Python 版](releases/1.3.0.md) · [旧版升级样本](../legacy/v1/README.md)
 
 ## 开发和维护
 
-[构建与测试](../CONTRIBUTING.md) · [发布流程和恢复格式](maintainers.md) · [历史设计评审](reviews/2026-12-29.md) · [旧版升级样本](../legacy/v1/README.md)
-
-历史评审中的实验和建议以文中标注的版本为准。当前行为见使用指南和对应版本的发布说明。
+[构建与测试](../CONTRIBUTING.md) · [发布流程和恢复格式](maintainers.md) · [2.x 设计评审](reviews/2026-12-29.md) · [1.0.0 兼容性与后续验证](reviews/2026-12-27.md)

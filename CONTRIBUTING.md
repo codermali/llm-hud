@@ -4,7 +4,7 @@
 
 ## 开发环境
 
-2.x 使用 Go 1.25+，主程序无 Python 和 CGO 依赖。仓库中的 Python 仅用于发行回归、终端测试与对照基准。请在仓库根目录执行以下命令。
+2.x 使用 Go 1.25+，主程序无 Python 和 CGO 依赖。仓库保留 Python 1.3.0 作为对照实现，Python 脚本用于发行回归、客户端检查和基准测量。请在仓库根目录执行以下命令。
 
 ```bash
 go mod verify
@@ -14,7 +14,7 @@ go build -trimpath -o build/llm-hud ./cmd/llm-hud
 ./build/llm-hud preview --columns 88 --no-color
 ```
 
-Windows 请给输出路径加 `.exe`。在 macOS 或 Linux 上可用 `make check` 构建并验证旧版升级，另用 `go test -race ./...` 检查竞态。`./bin/llm-hud` 是源码入口，按需编译到 `build/`。正式安装只用编译出的文件。
+Windows 请给输出路径加 `.exe`。如果终端里的 `llm-hud` 来自以前的安装，请用 `./build/llm-hud --version` 核对本次构建。在 macOS 或 Linux 上可用 `make check` 构建并验证旧版升级（需 Python 3.9+），另用 `go test -race ./...` 检查竞态。`./bin/llm-hud` 是源码入口，按需编译到 `build/`。正式安装只用编译出的文件。
 
 涉及客户端设置和安装的测试必须使用临时 HOME 和临时配置。测试可以通过 `LLM_HUD_HOME`、`LLM_HUD_STATE_DIR`、`LLM_HUD_CLAUDE_SETTINGS`、`LLM_HUD_CODEX_CONFIG`、`LLM_HUD_AGY_SETTINGS`、`LLM_HUD_KIRO_CONFIG`、`LLM_HUD_<PROVIDER>_BIN` 和 `LLM_HUD_COMMAND_PATH` 隔离。不要在真实用户配置上执行安装测试。
 
@@ -58,11 +58,15 @@ sh scripts/build_release.sh
 sh scripts/smoke_release.sh "build/release/v$(cat cmd/llm-hud/VERSION)"
 ```
 
-旧版兼容检查使用 Python 3.9 或更高版本。`scripts/test_upgrade.py` 要求先构建 2.x 二进制文件，测试用替身命令覆盖新旧记录的读写、升级保留、重复配置和卸载。Go 单测直接覆盖 2.x，Python 的旧版单测数量不代表新版的覆盖率。验证旧版代码和辅助脚本可运行 `ruff check --config legacy/v1/pyproject.toml legacy/v1/src tests scripts`。
+旧版兼容检查使用 Python 3.9 或更高版本。`scripts/test_upgrade.py` 要求先构建 2.x 二进制文件。脚本在 POSIX 上用替身命令验证历史记录读写、Kiro 重装后回退、程序权限、安装参数、文档中的下载失败处理和卸载。用已发布的 2.x 文件做升级检查是额外的发行验证。Go 单测直接覆盖 2.x，Python 的旧版单测数量不代表新版的覆盖率。验证旧版代码和辅助脚本可运行 `ruff check --config legacy/v1/pyproject.toml legacy/v1/src tests scripts`。
+
+对比不同版本时，请用[跨包覆盖率统计命令](docs/verification.md#复测方法)生成可比较的报告。2.0.1 的[覆盖率和验证范围](docs/verification.md#如何理解覆盖率)包含分包结果、分母和未覆盖语句数。
 
 `python3 scripts/bench_render.py /path/to/llm-hud --provider all --runs 30` 分别检查 Claude 和 Antigravity 的真实启动器输出，报告预热后中位数和 P95。脚本使用独立状态目录并清除外观文件覆盖，避免本机偏好或已有委托命令影响测量。可用 `--max-p95-ms` 指定同环境下的回归阈值。结果受可执行文件版本、硬件、文件系统和缓存影响，记录这些条件后再比较；不要从总耗时反推出启动、解析或渲染中某一步的耗时。
 
 ## 检查上游客户端
+
+检查脚本调用 `build/llm-hud`（Windows 上为 `build/llm-hud.exe`）。先从同一份源码重新构建并核对版本。报告的 LLM HUD 版本取自 `cmd/llm-hud/VERSION`，不能单独证明正在运行的二进制就是本次构建。
 
 ```bash
 make build

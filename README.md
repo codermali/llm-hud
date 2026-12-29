@@ -13,15 +13,15 @@ ctx ████████░░ 82% left  5h ██░░░░░░░░ 2
 
 ## 快速开始
 
-**2.0.1 是稳定性修复版本。** 发行文件可直接运行，无需安装 Go、Python 或 pip。提供 macOS、Linux 和 Windows 的 AMD64、ARM64 版本。WSL 使用 Linux 版，和目标客户端装在同一侧。
+**当前版本为 2.0.1。** 2.x 使用 Go 编写，发行文件可直接运行，无需安装 Go、Python 或 pip。提供 macOS、Linux 和 Windows 的 AMD64、ARM64 版本。WSL 使用 Linux 版，和目标客户端装在同一侧。
 
-运行前请确认主目录可用，尤其是自动化任务。Windows 从 1.x 升级时请先阅读[底栏迁移步骤](docs/installation.md#从-13-升级)。使用 PowerShell 的用户可[直接安装原生程序](docs/installation.md#windows-powershell)。
+已安装过 LLM HUD 时，先用 `llm-hud --version` 查看终端正在调用的版本。请按原版本选择[从 1.3 升级](docs/installation.md#从-13-升级)或[从 2.0.0 升级](docs/installation.md#从-200-升级)。运行前确认主目录可用，尤其是自动化任务。Windows 用户也可[用 PowerShell 安装原生程序](docs/installation.md#windows-powershell)。
 
 从 2.0.0 升级时，可以只替换程序，原有设置和恢复记录会保留。若在接入 Kiro 后添加过个人开关并重装，请查看 [Kiro 记录修复步骤](docs/recovery.md#kiro-回退)。
 
 ### 先预览，再接入
 
-在 macOS、Linux、WSL 或 Windows Git Bash 中，完整执行下面这段命令。它只部署程序并展示样例，不改动客户端设置。
+在 macOS、Linux、WSL 或 Windows Git Bash 中，完整执行下面这段命令。它只部署程序并展示样例，不改动客户端设置。示例使用默认安装目录。
 
 ```bash
 (
@@ -37,14 +37,19 @@ ctx ████████░░ 82% left  5h ██░░░░░░░░ 2
 )
 ```
 
-确认安装成功后再执行下一步。Windows Git Bash 用户若保留着 1.x 脚本，请明确使用 `llm-hud.exe`。以 Codex 为例，先核对将要改动的字段，再应用并检查结果。随后重新打开 Codex。
+确认输出为 `llm-hud 2.0.1` 后，再预览配置计划。以下示例只检查 Codex，未安装 Codex 时也能预览。Windows Git Bash 保留旧脚本时请明确调用 `.exe`。
 
 ```bash
 hud="$HOME/.local/bin/llm-hud"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) hud="$hud.exe" ;; esac
 "$hud" install --provider codex --dry-run
-"$hud" install --provider codex
-"$hud" doctor --provider codex
+```
+
+核对输出中的配置路径和恢复记录。确认要接入后，在同一终端执行下一组命令，再重新打开 Codex。
+
+```bash
+"$hud" install --provider codex &&
+  "$hud" doctor --provider codex
 ```
 
 将 `~/.local/bin` 加入 PATH 后可直接使用 `llm-hud`。把 `codex` 换成 `claude`、`agy` 或 `kiro` 即可指定其他客户端。显式指定客户端会写入其配置，即使尚未安装该 CLI。Claude 和 Antigravity 可能继续调用旧状态栏命令并传入相同的会话数据，预览会注明是否串联。
@@ -111,7 +116,7 @@ llm-hud doctor --json
 | 按需读取 Codex 额度 | `llm-hud watch codex --once --no-color` |
 | 查看帮助或版本 | `llm-hud --help`、`llm-hud --version` |
 
-只接入部分客户端时，建议给 `doctor` 加上对应的 `--provider`。不带参数的全局检查也会报告已安装但尚未接入的工具。
+只接入部分客户端时，建议给 `doctor` 加上对应的 `--provider`。不带参数的全局检查也会报告已安装但尚未接入的工具。若要判断哪些设置还能撤回，请查看 [`doctor --json` 的 `recovery_status`](docs/compatibility.md#201-的恢复状态)。
 
 ## Codex 的两种可选图形显示
 
@@ -129,7 +134,7 @@ llm-hud doctor --json
 
 ## 开发与维护
 
-项目遵循语义化版本。开发环境及测试见 [CONTRIBUTING.md](CONTRIBUTING.md)，升级合同和发布流程见[维护者文档](docs/maintainers.md)。提交 [Issue](https://github.com/codermali/llm-hud/issues) 时请附系统、架构、LLM HUD 和各 CLI 版本，以及 `llm-hud doctor --json` 输出。
+项目遵循语义化版本。参阅[构建与测试](CONTRIBUTING.md)、[版本验证与覆盖率](docs/verification.md)和[升级约定与发布流程](docs/maintainers.md)。提交 [Issue](https://github.com/codermali/llm-hud/issues) 时请附系统、架构、LLM HUD 和各 CLI 版本，以及 `llm-hud doctor --json` 输出。
 
 > 本项目完全由大模型开发。代码、测试与文档由 Anthropic Claude、OpenAI Codex 和 Google Antigravity（Gemini）共同编写，人类维护者负责提出需求、审查结果与发布决策。
 

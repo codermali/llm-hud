@@ -61,7 +61,7 @@ if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
 
 1. 保留客户端配置、`~/.config/llm-hud` 和原有目录覆盖变量。Windows 请先关闭正在调用旧程序的客户端。
 2. 按[首页操作](../README.md#先预览再接入)使用 `--binary-only`，或对已校验的 2.0.1 程序执行 `self-install`。这一步部署程序并备份被替换的旧文件，不接管新客户端。
-3. 从安装位置运行 `llm-hud --version`，应输出 `llm-hud 2.0.1`。使用 `llm-hud doctor --provider codex` 检查目标，按需替换客户端名。路径未变时无需重复启用 Codex 底栏。重开客户端以加载新版。
+3. 查看安装位置的程序版本。默认路径运行 `"$HOME/.local/bin/llm-hud" --version`，Windows PowerShell 运行 `& "$HOME\.local\bin\llm-hud.exe" --version`，应输出 `llm-hud 2.0.1`。若直接执行 `llm-hud --version` 的结果不同，请先[排查旧入口](recovery.md#备份缺失或升级后仍是旧版)。使用 `llm-hud doctor --provider codex` 检查目标，按需替换客户端名。路径未变时无需重复启用 Codex 底栏。重开客户端以加载新版。
 4. 若需修复 2.0.0 写出的 Kiro 记录，先用 `llm-hud install --provider kiro --dry-run` 核对，再按[恢复指南](recovery.md#kiro-回退)重装该项。只更新程序不会主动重写记录。
 5. 如需回退，请先保存当前配置与记录，关闭客户端，再将安装时打印的旧文件备份恢复到原程序路径。若当前存在未完成的事务，请优先用相同版本和路径处理。
 
@@ -87,17 +87,23 @@ if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
 | `LLM_HUD_LOCAL_BINARY` | 从本地可信文件部署，用于隔离测试 | 不设置时使用源码构建或发行下载 |
 | `NO_COLOR` | 非空时禁用 LLM HUD 终端颜色和 MCP 底栏自定义颜色 | `render`、`watch` 和 `preview` 也可传 `--no-color`。`watch` 输出到管道时自动关闭颜色 |
 
-2.x 不再使用 `LLM_HUD_PYTHON`、`LLM_HUD_TARBALL_URL`、`LLM_HUD_CHECKSUM_URL`。
+2.x 主程序不使用 `LLM_HUD_PYTHON`、`LLM_HUD_TARBALL_URL`、`LLM_HUD_CHECKSUM_URL`。如有 1.x 自动化脚本，请检查这些覆盖项和旧的 `llm-hud.tar.gz` 下载地址。2.x 的安装器按系统和架构下载单个程序。
+
+用于隔离测试的 `LLM_HUD_<PROVIDER>_BIN` 可指定客户端命令，设为空字符串表示不探测该客户端。`LLM_HUD_COMMAND_PATH` 可为直接执行的 `llm-hud install` 指定绝对程序路径。安装脚本在正式配置前会清除这一项，确保配置指向已安装的程序。
 
 ### 主目录和工作目录
 
-在定时任务和精简环境中，使用绝对的 `HOME` 或 `LLM_HUD_HOME`。Windows 可使用 `USERPROFILE`。若不依赖主目录，需显式指定绝对的 `LLM_HUD_STATE_DIR` 和所选客户端配置路径。外观预览的 `--config` 仍支持相对路径。
+安装程序和接入客户端使用两组路径。尽量在同一用户和相同环境下安装、检查及撤回。
+
+- **部署程序**时，`install.sh` 从 `HOME` 推导安装目录，`self-install` 使用系统用户主目录。Windows 原生程序使用 `USERPROFILE`。若无法推导，请同时指定绝对的 `LLM_HUD_BIN_DIR` 和 `LLM_HUD_INSTALL_DIR`。
+- **配置客户端**时，使用绝对的 `HOME` 或 `LLM_HUD_HOME`。若不依赖主目录，需显式指定绝对的 `LLM_HUD_STATE_DIR` 和所选客户端配置路径。`LLM_HUD_HOME` 不会改变程序的部署位置。
+- **查看外观**时，`preview --config` 支持相对路径。环境变量 `LLM_HUD_CONFIG`、`LLM_HUD_STATE_DIR` 和上表的程序目录应使用绝对路径。
 
 2.0.0 直接运行 CLI 时，如果缺少主目录，可能误写当前工作目录。2.0.1 在无法推导绝对路径时会拒绝修改，基础渲染仍可工作。
 
 ## 客户端配置路径
 
-下表按从左到右的顺序选取第一个适用的路径。文件级覆盖仅改变 LLM HUD 读写的位置，客户端本身也要使用同一个文件。安装、诊断和恢复时请保持路径一致。
+下表按从左到右的顺序选择路径。对文件级覆盖、`CLAUDE_CONFIG_DIR` 和 `CODEX_HOME`，非空但无法解析为绝对路径的值会导致操作失败，避免写入错误位置。文件级覆盖仅改变 LLM HUD 读写的位置，客户端本身也要使用同一个文件。安装、诊断和恢复时请保持路径一致。
 
 | 客户端 | LLM HUD 文件级覆盖 | 客户端目录覆盖 | 默认路径 |
 | --- | --- | --- | --- |
@@ -110,9 +116,9 @@ if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
 
 ## 安装边界
 
-部署新程序与写入各客户端设置分开处理。已安装程序在版本自检失败时尝试还原之前的可执行文件。某个客户端配置失败时，返回非零退出码，程序和已成功的配置会保留。关闭仍在使用旧程序的 Windows 客户端后再升级。
+部署新程序与写入各客户端设置分开处理。已安装程序在版本自检失败时尝试还原之前的可执行文件。某个客户端配置失败时，返回非零退出码，程序和已成功的配置会保留。需要重试时使用 `llm-hud install --provider <名称>`。关闭仍在使用旧程序的 Windows 客户端后再升级。
 
-安装或恢复时请避免同时编辑配置。程序会在写入前再次比较配置目标和内容，发现外部修改时拒绝覆盖。并发边界见[维护者文档](maintainers.md#provider-配置安全)。
+安装或恢复时请避免同时编辑配置。程序会在写入前再次比较配置目标、内容和权限，发现外部修改时拒绝覆盖。并发边界见[维护者文档](maintainers.md#provider-配置安全)。
 
 ## 从源码验证当前分支
 

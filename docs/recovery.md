@@ -13,7 +13,7 @@
 | 只有周额度或没有条形图 | 先核实客户端是否提供相应窗口。Codex 可运行 `llm-hud watch codex --once --no-color`，Claude 使用 `/usage`，Antigravity 使用 `agy usage`。新会话首次收到响应前可能没有统计值 |
 | Kiro 没有 Credits | 检查套餐是否显示该项，以及工作区设置。运行 `kiro-cli settings chat.statusLine.tui --format json`，精简界面将 `tui` 换为 `lite` |
 | Kimi 显示 builtin | 这是预期结果。LLM HUD 不接管 Kimi 工具栏 |
-| 安装器报告部分失败 | 运行时和已成功配置的客户端会保留。按具体错误排查后，用 `llm-hud install --provider <名称>` 只重试失败项 |
+| 安装器报告部分失败 | 程序和已成功配置的客户端会保留。按具体错误排查后，用 `llm-hud install --provider <名称>` 只重试失败项 |
 
 客户端的最低版本、账号条件和验证范围见[兼容性说明](compatibility.md)。
 
@@ -23,12 +23,23 @@
 - **仍显示 1.x** 时，先直接运行 `"$HOME/.local/bin/llm-hud" --version`。Windows PowerShell 用 `& "$HOME\.local\bin\llm-hud.exe" --version`。如果结果不同，核对 PATH、旧版脚本和 MCP 注册的绝对路径。
 - **安装器拒绝覆盖原文件**时，先核对原文件归属及 `LLM_HUD_INSTALL_DIR` 和 `LLM_HUD_BIN_DIR`。请保留尚未确认归属的文件，必要时另选空目录部署。
 
+## 2.0.1 的写入保护
+
+| 现象 | 处理办法 |
+| --- | --- |
+| 无法确定绝对配置路径 | 核实 `HOME` 或 `USERPROFILE` 和[配置覆盖变量](installation.md#主目录和工作目录)。不要在项目目录里手动创建替代的恢复记录 |
+| 检测到文件在写入前发生变化 | 检查是否有人调整了权限、编辑内容或更换符号链接。确认目标无误后重新预览 |
+| 预检提示文件超过 32 MiB | 上限分别适用于客户端配置、恢复记录和事务日志。格式化或转义可能增加大小。先备份，检查异常膨胀的字段，不要截断原文件 |
+| JSON 出现重复键或不合法的 Unicode 转义 | 用生成配置的工具修复源文件后再预览，避免在不了解原值时替换字符 |
+| 2.x 程序无法执行 | 核对文件归属。对受管的同一程序，可从另一份经过校验的发行文件执行 `self-install` 修复属主执行权限 |
+| Codex 有记录但无法撤回 | 对照 [`recovery_status`](compatibility.md#201-的恢复状态) 中的 `codex` 和 `codex-footer`。`recovery` 为空并不代表磁盘上没有备份 |
+
 ## Kiro 回退
 
 若在 2.0.0 中重装过 Kiro，且首次接入之后添加过时间、日期等开关，1.3.0 可能报告 `original_segments` 与 `original_present` 不一致。先保留当前 `cli.json`、`providers/kiro.json` 及同名事务日志，不要用 `--forget` 清理。
 
 - 仍使用已发布的 2.0.0 时，在相同配置路径下用 2.0.0 执行 `llm-hud uninstall --provider kiro`，确认自己的开关保留，再回退并按需接入。
-- 使用 2.0.1 时，先执行 `llm-hud install --provider kiro --dry-run`。确认后重装该项，可修复此类记录并保留当前非受管开关。若仍报告冲突，先检查备份，不要强行覆盖。
+- 使用 2.0.1 时，先执行 `llm-hud install --provider kiro --dry-run`，核对目标后执行 `llm-hud install --provider kiro` 修复记录并保留当前非受管开关。用 `llm-hud doctor --provider kiro --json` 核实恢复状态。若仍报告冲突，先检查备份，不要强行覆盖。
 
 ## 配置发生冲突
 

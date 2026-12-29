@@ -6,7 +6,7 @@
 
 ### LLM HUD 2.0.1
 
-本次修复集中在配置恢复、诊断和显示，五种客户端的接入方式未变。见[升级说明](installation.md#从-200-升级)、[恢复状态字段](#201-的恢复状态)和[回归用例记录](reviews/2026-12-29-v2.0.0-fixes.md)。
+本次修复集中在配置恢复、诊断和显示，五种客户端的接入方式未变。见[升级说明](installation.md#从-200-升级)、[恢复状态字段](#201-的恢复状态)、[回归用例记录](reviews/2026-12-29-v2.0.0-fixes.md)和[测试覆盖率](verification.md#如何理解覆盖率)。
 
 2026-12-29 发布的 [v2.0.1](https://github.com/codermali/llm-hud/releases/tag/v2.0.1) 对应提交 [1ebbf1e](https://github.com/codermali/llm-hud/commit/1ebbf1e97fd0c92de1875648d260e240bec47e9d)。[三平台测试](https://github.com/codermali/llm-hud/actions/runs/52468076468)、[四组客户端检查](https://github.com/codermali/llm-hud/actions/runs/52468096167)和[正式包安装与恢复](https://github.com/codermali/llm-hud/actions/runs/52470590036)全部通过。
 
@@ -69,9 +69,9 @@ llm-hud doctor --quota --provider agy
 
 `--live` 对已配置、版本检查通过的客户端做额外验证。它检查 Codex 在当前目录能否载入配置，回放本次调用版本的 MCP 资源请求和 Claude、Antigravity 的 88 列渲染样本，读取 Kiro 的实际开关，并调用受支持的 Kimi 工具栏配置验证命令。回放使用临时状态目录，不运行已有委托命令，不更改 MCP 注册。样本通过只能证明渲染器能处理输入，实际可见字段仍取决于会话、账号和客户端。
 
-只有显式添加 `--quota` 才会额外通过 Codex App Server 或 `agy usage --json` 查询账号，可能访问网络。它包含 `--live`。文本模式报告可读取的窗口数量，JSON 模式只记录该检查的状态。两种模式均不打印余额、账号或原始响应，也不发起模型对话。
+只有显式添加 `--quota` 才会额外通过 Codex App Server 或 `agy usage --json` 查询账号，可能访问网络。它包含 `--live`。文本模式报告可解析的窗口数量，JSON 模式只记录该检查的状态。过了重置点但字段仍完整的窗口也可能计入数量。当 `checks` 中 `id` 为 `quota` 的检查返回 `status: ok` 时，只能确认有可解析的数据，不能据此判断还有余额。两种模式均不打印余额、账号或原始响应，也不发起模型对话。
 
-`[ok]` 表示对应检查通过，`[skip]` 表示客户端缺少可选检查命令，`[fail]` 表示检查失败。实际失败、指定的客户端不存在或没有可执行的诊断会返回非零。普通 `doctor` 仍允许未安装且没有恢复记录的客户端。
+`[ok]` 表示对应检查通过，`[skip]` 表示客户端缺少可选检查命令，`[fail]` 表示检查失败。探测失败、指定的客户端不存在，或显式要求的实时检查没有可用目标时，会返回非零。全局 `doctor` 会检查所有检测到的客户端。未安装、未配置且没有恢复记录的客户端通常不影响结果。只接入一个工具时用 `--provider` 限定检查范围。
 
 **版本差异**　2.0.0 可能把帮助命令执行失败误报为 `skip`。脚本若依赖某个检查，请确认其 `status` 为 `ok`。2.0.1 仅在帮助命令正常返回且缺少对应能力时报告 `skip`，探测失败、空响应或超限会报告 `fail`。
 
@@ -86,33 +86,58 @@ llm-hud doctor --provider codex --live --json
 
 标准输出为单个 JSON 对象。字段 `schema` 当前为 1，`llm_hud_version` 为程序版本，`live` 和 `quota` 表示请求的检查模式。要确认某项检查是否执行，请看对应客户端的 `checks`。`healthy` 给出整体结论，`issues` 记录全局问题，如 `invalid_display_config`、`no_live_target` 或 `no_quota_target`。
 
-`providers` 数组的每项包含 `id`、`integration`、`available`、`configured`、`version`、`minimum_version`、`healthy`、`issues` 和 `checks`。无法识别的版本为 `null`。客户端问题分为 `missing_cli`、`not_configured`、`version_probe_failed`、`version_too_old` 和 `check_failed`。各检查以 `id` 和 `status` 记录，取值为 `ok`、`skip` 或 `fail`。未执行检查时数组为空。判定客户端是否存在请读取 `available`，未指定目标时缺少未配置的客户端仍可通过。
+`providers` 数组的每项包含 `id`、`integration`、`available`、`configured`、`version`、`minimum_version`、`healthy`、`issues` 和 `checks`。无法识别的版本为 `null`。常见问题码包括 `missing_cli`、`not_configured`、`version_probe_failed`、`version_too_old` 和 `check_failed`。2.0.1 另有配置与恢复问题码，见下文。各检查以 `id` 和 `status` 记录，取值为 `ok`、`skip` 或 `fail`。未执行检查时数组为空。判定客户端是否存在请读取 `available`，未指定目标时缺少未配置的客户端仍可通过。
 
 成功返回 0，健康检查失败返回 1。`--quota` 指定不支持的客户端时返回 2 并报告 `unsupported_quota`。命令行语法错误由参数解析器单独处理。JSON 省略本机路径、配置原文、客户端原始输出和额度数值。排查细节可在本机去掉 `--json` 再运行。
 
-`integration` 描述基础接入方式。Codex 的值为 `native`，即使选中了 MCP 图形底栏也不变。查看实际用户级选择请运行 `llm-hud codex-footer status`。2.0.0 的 Codex 项增加 `user_selection`（用户配置的选择）、`native_configured`（原生字段与记录匹配）、`recovery`（可用的恢复记录类别）和 `session_verified`。本机样本回放不核实当前会话，最后一项为 `false`。自动检查会生成[兼容性报告](../CONTRIBUTING.md#兼容性报告)，分别记录安装与终端测试结果。
+`integration` 描述基础接入方式。Codex 的值为 `native`，即使选中了 MCP 图形底栏也不变。查看实际用户级选择请运行 `llm-hud codex-footer status`。从 2.0.0 起，Codex 项还包含 `user_selection`（用户配置的选择）、`native_configured`（原生字段与记录匹配）、`recovery` 和 `session_verified`。本机样本回放不核实当前会话，最后一项为 `false`。自动检查会生成[兼容性报告](../CONTRIBUTING.md#兼容性报告)，分别记录安装与终端测试结果。
 
 #### 2.0.1 的恢复状态
 
-受管客户端增加 `recovery_status`，按 `claude`、`agy`、`kiro`、`codex` 和 `codex-footer` 分开记录。原有 Codex `recovery` 数组列出当前通过只读恢复预检的类别。需要区分没有记录和暂时无法恢复时，请使用下表。无法判断的布尔值为 `null`。
+从 2.0.1 起，每个受管客户端在自己的 `providers[]` 条目内返回 `recovery_status`。Claude、Antigravity 和 Kiro 的条目各有一个键，依次为 `claude`、`agy`、`kiro`。Codex 同时返回 `codex` 和 `codex-footer`。Kimi 没有受管记录。原有 Codex `recovery` 数组列出当前通过只读恢复预检的类别。需要区分没有记录和暂时无法恢复时，请使用下表。无法判断的布尔值为 `null`。
 
 | 字段 | 含义 |
 | --- | --- |
-| `present`、`readable` | 记录是否存在、能否读取和校验 |
+| `present`、`readable` | 记录是否存在、能否读取。客户端配置本身无法解析时，读到记录也不能证明路径和格式匹配 |
 | `matches` | 当前受管字段是否匹配安装记录 |
 | `restorable` | 当前快照是否通过只读恢复预检。正式执行仍会复核路径和写入条件 |
 | `pending` | 是否存在待处理事务日志 |
-| `reason` | 例如 `ready`、`absent`、`already_restored`、`pending`、`invalid_record`、`invalid_config`、`conflict`、`blocked` 或 `blocked_by_peer` |
+| `reason` | 见下表。先确认记录和当前配置，再决定是否重试 |
+
+| `reason` | 含义与下一步 |
+| --- | --- |
+| `ready` | 受管值匹配且通过恢复预检 |
+| `absent` | 未发现记录。若仍有 HUD 字段，先[检查备份路径](recovery.md#备份缺失或升级后仍是旧版) |
+| `already_restored` | 配置值已恢复。确认无冲突后，可执行对应撤回命令清理剩余记录 |
+| `pending` | 存在中断日志。保留日志，按[中断恢复步骤](recovery.md#配置发生冲突)处理 |
+| `conflict`、`blocked` | 受管值已变或无法安全生成恢复内容。保存现场，查看本机文本诊断 |
+| `blocked_by_peer` | 与同一份 Codex 配置关联的另一项操作阻止了恢复。检查两条记录，优先查看另一条的原因 |
+| `invalid_path`、`unreadable` | 目标路径无法确定，或文件状态无法可靠读取。核对主目录、覆盖变量和权限 |
+| `invalid_record`、`invalid_config` | 恢复记录或客户端配置未通过检查。先检查版本、路径和文件内容，避免覆盖备份 |
+
+例如，只撤回 Codex 的原生字段后，如果用户级配置仍选中托管图形底栏，以下字段可能同时出现。示例仅摘取 Codex 条目的一部分。
+
+```json
+{
+  "integration": "native",
+  "user_selection": "llm-hud-mcp",
+  "native_configured": false,
+  "recovery": ["codex-footer"],
+  "session_verified": false
+}
+```
+
+若要撤回剩余的受管图形底栏，检查 `recovery_status["codex-footer"].restorable` 后执行 `llm-hud codex-footer restore`。手工注册的服务不会自动删除。
 
 客户端的 `issues` 还可能包含 `invalid_config` 或以 `recovery_` 开头的恢复异常。未读取到配置时，原生状态请结合 `matches` 判断。诊断只静态核查旧命令的启动程序和脚本，不会运行此前的委托脚本。
 
 ## Claude Code
 
-安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。若有旧命令，最多等待 5 秒并显示其输出，再显示本项目的 HUD。2.0.1 将委托脚本视为一次性命令，结束时会清理它启动的同组子进程。请将需要长期运行的任务与底栏脚本分开。解除集成时恢复原值。
+安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。符合委托条件的原有命令使用 5 秒执行预算。成功时先显示其输出，再显示本项目的 HUD。2.0.1 将委托脚本视为一次性命令，结束时会清理它启动的同组子进程。请将需要长期运行的任务与底栏脚本分开。解除集成时恢复原值。
 
-- 仅在已信任的工作区内执行命令。首轮响应前上下文百分比可能为空，此时隐藏 `ctx`。默认按 `COLUMNS` 减去四列及用户额外边距安排内容。2.0.0 优先保留数值、方向和观测时长，空间不足时缩短或移除进度条。
+- 仅在已信任的工作区内执行命令。首轮响应前上下文百分比可能为空，此时隐藏 `ctx`。默认按 `COLUMNS` 减去四列及用户额外边距安排内容。从 2.0.0 起优先保留数值、方向和观测时长，空间不足时缩短或移除进度条。
 - [Claude 状态栏字段](https://code.claude.com/docs/en/statusline#available-data)中，Pro、Max、Ultra 可以分别返回 5 小时或 7 天用量。配置支出上限的网关可以返回 `spend_limit`。HUD 将支出显示为 `spend` 已用百分比，超额时保留超过 100% 的读数，条形图最多填满。
-- 刷新计时器只触发重绘。缓存记录本机最近见过的“百分比与重置时间”组合，每个窗口最多六组，最长保留七天。相同组合持续两分钟后变暗，`·8m` 表示本机约八分钟前见过该值。多会话、相同读数、缓存轮换或丢失都可能影响年龄。上下文不计龄。
+- 刷新计时器只触发重绘。缓存记录本机最近见过的“百分比与重置时间”组合，每个窗口最多六组，最长保留七天。相同组合持续两分钟后变暗，`·8m` 表示本机约八分钟前见过该值。多会话、相同读数、缓存轮换或丢失都可能影响该时长。它不表示服务端最后更新时间。上下文不显示这一标记。
 - 若上游直接移除过期窗口，该窗口随之消失。若仍提供旧窗口，HUD 隐去失效的数字，空间允许时标注 `↻ pending`。脚本不自行查询账号。可用 [`/usage`](https://code.claude.com/docs/en/commands) 核对。
 
 ## Codex CLI
@@ -177,9 +202,15 @@ llm-hud watch codex --once --no-color
 
 通过本地 [Codex App Server](https://learn.chatgpt.com/docs/app-server) 的 `account/rateLimits/read` 查询当前账号。多组分块显示，已用百分比和重置时间按组计算。未知周期显示 `primary` 或 `secondary`，不会猜测时长。目录取自运行 watch 的终端。默认间隔 30 秒，按 Ctrl-C 会一并关闭它启动的服务。此功能依赖 Codex 已登录且账号提供可读取的窗口。
 
+### 同一额度为什么显示不同
+
+先核实栏目含义。原生底栏显示剩余比例，图形底栏与独立面板显示已用比例。MCP 只读取当前线程快照中的默认组，`watch` 按账号读取多组。2.0.1 对同名的组显示额外标识，并在窄屏时优先留出组名空间。
+
+对超出正常范围的输入，两条解析路径仍有差别。向 300 分钟窗口传入合成的 120% 已用时，MCP 保留 120%，`watch` 显示 100%，两者的图形条都只填满。该结果来自[边界测试](../internal/hud/hud_test.go)，不能推断真实账号会返回超额读数。
+
 ## Antigravity CLI
 
-配置 `~/.gemini/antigravity-cli/settings.json` 中的 `statusLine`。CLI 可在保存时省略默认字段，诊断与卸载会识别等价形式。接管期间保留有效的正数 padding，使用自定义状态栏替换默认栏，旧的 `stack_with_default` 在解除时恢复。已启用的旧命令有 3.5 秒委托预算。若只想使用内置指标，解除接管后可在 [Usage Indicators](https://antigravity.google/docs/settings/) 中设置。
+配置 `~/.gemini/antigravity-cli/settings.json` 中的 `statusLine`。CLI 可在保存时省略默认字段，诊断与卸载会识别等价形式。接管期间保留有效的正数 padding，使用自定义状态栏替换默认栏，旧的 `stack_with_default` 在解除时恢复。已启用的旧命令有 3.5 秒委托预算。2.0.1 在委托结束后重新判断过期。倒计时为零或等待期间已到重置点时，会隐藏上一窗口的百分比或次数。若只想使用内置指标，解除接管后可在 [Usage Indicators](https://antigravity.google/docs/settings/) 中设置。
 
 [状态栏输入](https://antigravity.google/docs/cli/statusline/)中，Gemini 与第三方模型常用 `gemini-*` 和 `3p-*`。5h 与周窗口分别判断。模型专属窗口优先，同一周期若明确停用、缺值或归属冲突就隐藏。缺少某一周期时可以使用所属大组的共享窗口。比例换算成已用百分比，纯计数显示剩余次数，零次仍会显示。可用 [`agy usage`](https://antigravity.google/docs/cli/commands/usage/) 交叉检查。
 
