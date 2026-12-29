@@ -9,13 +9,15 @@ ctx ████████░░ 82% left  5h ██░░░░░░░░ 2
 
 `ctx` 表示上下文**剩余**比例。图形额度条表示**已用**比例。Codex 原生底栏的额度显示**剩余**比例。仅展示客户端提供的数据，各工具之间不共享额度。
 
-[下载 2.0.0](https://github.com/codermali/llm-hud/releases/tag/v2.0.0) · [版本说明](docs/releases/2.0.0.md) · [从 1.3 升级](docs/installation.md#从-13-升级) · [文档目录](docs/README.md)
+[下载 2.0.1](https://github.com/codermali/llm-hud/releases/tag/v2.0.1) · [版本说明](docs/releases/2.0.1.md) · [升级指南](docs/installation.md#从-200-升级) · [文档目录](docs/README.md)
 
 ## 快速开始
 
-**2.0.0 使用 Go 编写。** 发行文件可直接运行，无需安装 Go、Python 或 pip。提供 macOS、Linux 和 Windows 的 AMD64、ARM64 版本。WSL 使用 Linux 版，和目标客户端装在同一侧。
+**2.0.1 是稳定性修复版本。** 发行文件可直接运行，无需安装 Go、Python 或 pip。提供 macOS、Linux 和 Windows 的 AMD64、ARM64 版本。WSL 使用 Linux 版，和目标客户端装在同一侧。
 
 运行前请确认主目录可用，尤其是自动化任务。Windows 从 1.x 升级时请先阅读[底栏迁移步骤](docs/installation.md#从-13-升级)。使用 PowerShell 的用户可[直接安装原生程序](docs/installation.md#windows-powershell)。
+
+从 2.0.0 升级时，可以只替换程序，原有设置和恢复记录会保留。若在接入 Kiro 后添加过个人开关并重装，请查看 [Kiro 记录修复步骤](docs/recovery.md#kiro-回退)。
 
 ### 先预览，再接入
 
@@ -26,7 +28,7 @@ ctx ████████░░ 82% left  5h ██░░░░░░░░ 2
   set -eu
   work=$(mktemp -d)
   trap 'rm -f "$work/install.sh"; rmdir "$work"' EXIT
-  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh -o "$work/install.sh"
+  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.1/install.sh -o "$work/install.sh"
   sh "$work/install.sh" --binary-only
   hud="$HOME/.local/bin/llm-hud"
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) hud="$hud.exe" ;; esac
@@ -56,7 +58,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) hud="$hud.exe" ;; esac
   set -eu
   work=$(mktemp -d)
   trap 'rm -f "$work/install.sh"; rmdir "$work"' EXIT
-  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh -o "$work/install.sh"
+  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.1/install.sh -o "$work/install.sh"
   sh "$work/install.sh"
 )
 ```

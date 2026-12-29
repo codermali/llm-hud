@@ -152,7 +152,7 @@ exit 99
 """)
         fake.chmod(0o755)
         self.env["PATH"] = str(self.home) + os.pathsep + self.env["PATH"]
-        for page in ("README.md", "docs/installation.md", "docs/releases/2.0.0.md"):
+        for page in ("README.md", "docs/installation.md", f"docs/releases/{VERSION}.md"):
             snippets = re.findall(r"```(?:ba)?sh\n(.*?)\n```", (ROOT / page).read_text(), re.S)
             downloads = [snippet for snippet in snippets if "curl " in snippet]
             self.assertTrue(downloads, page)

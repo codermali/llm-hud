@@ -28,7 +28,7 @@
 若在 2.0.0 中重装过 Kiro，且首次接入之后添加过时间、日期等开关，1.3.0 可能报告 `original_segments` 与 `original_present` 不一致。先保留当前 `cli.json`、`providers/kiro.json` 及同名事务日志，不要用 `--forget` 清理。
 
 - 仍使用已发布的 2.0.0 时，在相同配置路径下用 2.0.0 执行 `llm-hud uninstall --provider kiro`，确认自己的开关保留，再回退并按需接入。
-- 使用含修复的源码构建时，先执行 `llm-hud install --provider kiro --dry-run`。确认后重装该项，可修复此类记录并保留当前非受管开关。若仍报告冲突，先检查备份，不要强行覆盖。
+- 使用 2.0.1 时，先执行 `llm-hud install --provider kiro --dry-run`。确认后重装该项，可修复此类记录并保留当前非受管开关。若仍报告冲突，先检查备份，不要强行覆盖。
 
 ## 配置发生冲突
 

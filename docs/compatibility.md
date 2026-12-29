@@ -4,6 +4,14 @@
 
 ## 支持范围
 
+### LLM HUD 2.0.1
+
+本次修复集中在配置恢复、诊断和显示，五种客户端的接入方式未变。见[升级说明](installation.md#从-200-升级)、[恢复状态字段](#201-的恢复状态)和[回归用例记录](reviews/2026-12-29-v2.0.0-fixes.md)。
+
+- 在 macOS ARM64 隔离目录中核对从 2.0.0 升级的设置、外观偏好、Codex 原生和图形底栏独立记录。Kiro 另覆盖新增个人开关后重装，再用 1.3.0 撤回的路径。
+- [跨平台工作流](https://github.com/codermali/llm-hud/actions/workflows/test.yml)增加 Windows 原生 `cmd.exe` 委托进程树测试。各平台只运行与测试机架构匹配的程序。
+- 客户端交互检查与额度样本分开。`--live` 不代表订阅额度已核实，也不能证明当前用户的会话已选择图形底栏。
+
 ### LLM HUD 2.0.0
 
 2026-12-29 对发布提交 [a0243a6](https://github.com/codermali/llm-hud/commit/a0243a632fd7a8d680bb17dbe730d63d50e02d29) 做了[跨平台测试](https://github.com/codermali/llm-hud/actions/runs/52449137083)和[四组客户端检查](https://github.com/codermali/llm-hud/actions/runs/52449185174)。所有作业通过。macOS 上的五个客户端均通过配置预览、诊断、重装和恢复检查。下表列出实际测试版本，功能起点另见历史记录。
@@ -58,7 +66,7 @@ llm-hud doctor --quota --provider agy
 
 `[ok]` 表示对应检查通过，`[skip]` 表示客户端缺少可选检查命令，`[fail]` 表示检查失败。实际失败、指定的客户端不存在或没有可执行的诊断会返回非零。普通 `doctor` 仍允许未安装且没有恢复记录的客户端。
 
-**版本差异**　2.0.0 可能把帮助命令执行失败误报为 `skip`。脚本若依赖某个检查，请确认其 `status` 为 `ok`。当前源码仅在帮助命令正常返回且缺少对应能力时报告 `skip`，探测失败、空响应或超限会报告 `fail`。
+**版本差异**　2.0.0 可能把帮助命令执行失败误报为 `skip`。脚本若依赖某个检查，请确认其 `status` 为 `ok`。2.0.1 仅在帮助命令正常返回且缺少对应能力时报告 `skip`，探测失败、空响应或超限会报告 `fail`。
 
 ### 机器可读诊断
 
@@ -77,7 +85,7 @@ llm-hud doctor --provider codex --live --json
 
 `integration` 描述基础接入方式。Codex 的值为 `native`，即使选中了 MCP 图形底栏也不变。查看实际用户级选择请运行 `llm-hud codex-footer status`。2.0.0 的 Codex 项增加 `user_selection`（用户配置的选择）、`native_configured`（原生字段与记录匹配）、`recovery`（可用的恢复记录类别）和 `session_verified`。本机样本回放不核实当前会话，最后一项为 `false`。自动检查会生成[兼容性报告](../CONTRIBUTING.md#兼容性报告)，分别记录安装与终端测试结果。
 
-#### 源码版的恢复状态
+#### 2.0.1 的恢复状态
 
 受管客户端增加 `recovery_status`，按 `claude`、`agy`、`kiro`、`codex` 和 `codex-footer` 分开记录。原有 Codex `recovery` 数组列出当前通过只读恢复预检的类别。需要区分没有记录和暂时无法恢复时，请使用下表。无法判断的布尔值为 `null`。
 
@@ -93,7 +101,7 @@ llm-hud doctor --provider codex --live --json
 
 ## Claude Code
 
-安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。若有旧命令，最多等待 5 秒并显示其输出，再显示本项目的 HUD。当前源码将委托脚本视为一次性命令，结束时会清理它启动的同组子进程。请将需要长期运行的任务与底栏脚本分开。解除集成时恢复原值。
+安装写入用户 `settings.json` 的 `statusLine`，默认位于 `~/.claude`，支持 `CLAUDE_CONFIG_DIR`。命令为 `llm-hud render claude`。保留用户已有的 `refreshInterval`，缺省时设为 30 秒。若有旧命令，最多等待 5 秒并显示其输出，再显示本项目的 HUD。2.0.1 将委托脚本视为一次性命令，结束时会清理它启动的同组子进程。请将需要长期运行的任务与底栏脚本分开。解除集成时恢复原值。
 
 - 仅在已信任的工作区内执行命令。首轮响应前上下文百分比可能为空，此时隐藏 `ctx`。默认按 `COLUMNS` 减去四列及用户额外边距安排内容。2.0.0 优先保留数值、方向和观测时长，空间不足时缩短或移除进度条。
 - [Claude 状态栏字段](https://code.claude.com/docs/en/statusline#available-data)中，Pro、Max、Ultra 可以分别返回 5 小时或 7 天用量。配置支出上限的网关可以返回 `spend_limit`。HUD 将支出显示为 `spend` 已用百分比，超额时保留超过 100% 的读数，条形图最多填满。

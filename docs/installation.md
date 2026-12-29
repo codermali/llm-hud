@@ -2,18 +2,18 @@
 
 [快速开始](../README.md) · [恢复与排查](recovery.md)
 
-## 使用 2.0.0 发行文件
+## 使用 2.0.1 发行文件
 
-**升级前**请先核对[原有安装和配置路径](#从-13-升级)。脚本和自动化环境要提供可用的绝对主目录。
+**升级前**请先核对[2.0.0 的升级步骤](#从-200-升级)或 [1.3 的升级步骤](#从-13-升级)。脚本和自动化环境要提供可用的绝对主目录。
 
-[GitHub Release](https://github.com/codermali/llm-hud/releases/tag/v2.0.0) 提供六个可执行文件、`install.sh`、`SHA256SUMS` 和 `NOTICE.txt`。安装脚本会选择平台、校验文件并检查版本。只希望配置一个客户端时，以下命令可直接接入 Codex。
+[GitHub Release](https://github.com/codermali/llm-hud/releases/tag/v2.0.1) 提供六个可执行文件、`install.sh`、`SHA256SUMS` 和 `NOTICE.txt`。安装脚本会选择平台、校验文件并检查版本。只希望配置一个客户端时，以下命令可直接接入 Codex。
 
 ```bash
 (
   set -eu
   work=$(mktemp -d)
   trap 'rm -f "$work/install.sh"; rmdir "$work"' EXIT
-  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.0/install.sh -o "$work/install.sh"
+  curl -fsSL https://github.com/codermali/llm-hud/releases/download/v2.0.1/install.sh -o "$work/install.sh"
   sh "$work/install.sh" --provider codex
 )
 ```
@@ -22,13 +22,13 @@
 
 | 系统 | Intel 或 AMD 64 位 | ARM64 |
 | --- | --- | --- |
-| macOS | [darwin-amd64](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-darwin-amd64) | [darwin-arm64](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-darwin-arm64) |
-| Linux、WSL | [linux-amd64](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-linux-amd64) | [linux-arm64](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-linux-arm64) |
-| Windows | [windows-amd64.exe](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-windows-amd64.exe) | [windows-arm64.exe](https://github.com/codermali/llm-hud/releases/download/v2.0.0/llm-hud-windows-arm64.exe) |
+| macOS | [darwin-amd64](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-darwin-amd64) | [darwin-arm64](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-darwin-arm64) |
+| Linux、WSL | [linux-amd64](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-linux-amd64) | [linux-arm64](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-linux-arm64) |
+| Windows | [windows-amd64.exe](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-windows-amd64.exe) | [windows-arm64.exe](https://github.com/codermali/llm-hud/releases/download/v2.0.1/llm-hud-windows-arm64.exe) |
 
 ### macOS 和 Linux 手工安装
 
-例如在 Apple 芯片 Mac 的下载目录中，下载上表对应的程序和[校验清单](https://github.com/codermali/llm-hud/releases/download/v2.0.0/SHA256SUMS)，仅校验本次下载的文件。Linux 可将 `shasum -a 256` 替换为 `sha256sum`。
+例如在 Apple 芯片 Mac 的下载目录中，下载上表对应的程序和[校验清单](https://github.com/codermali/llm-hud/releases/download/v2.0.1/SHA256SUMS)，仅校验本次下载的文件。Linux 可将 `shasum -a 256` 替换为 `sha256sum`。
 
 ```bash
 file=llm-hud-darwin-arm64
@@ -39,7 +39,7 @@ awk -v name="$file" '$2 == name' SHA256SUMS | shasum -a 256 -c - &&
 
 ### Windows PowerShell
 
-下载对应架构的程序和同一版本的 [SHA256SUMS](https://github.com/codermali/llm-hud/releases/download/v2.0.0/SHA256SUMS)，在两者所在的目录中执行。ARM64 设备需替换第一行的文件名。Go 版可直接在 PowerShell 中安装和使用。
+下载对应架构的程序和同一版本的 [SHA256SUMS](https://github.com/codermali/llm-hud/releases/download/v2.0.1/SHA256SUMS)，在两者所在的目录中执行。ARM64 设备需替换第一行的文件名。Go 版可直接在 PowerShell 中安装和使用。
 
 ```powershell
 $file = "llm-hud-windows-amd64.exe"
@@ -56,6 +56,14 @@ if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
 发行脚本内嵌版本标签。它从该标签下载可执行文件和清单，核对摘要与版本后安装。建议自动化脚本固定标签。`releases/latest/download/install.sh` 始终跟随 GitHub 标记的最新正式版。旧版脚本可能忽略新参数。
 
 请先确认下载成功再运行安装器。若把下载直接通过管道交给 Shell，某些环境会把下载失败当成安装成功。
+
+## 从 2.0.0 升级
+
+1. 保留客户端配置、`~/.config/llm-hud` 和原有目录覆盖变量。Windows 请先关闭正在调用旧程序的客户端。
+2. 按[首页操作](../README.md#先预览再接入)使用 `--binary-only`，或对已校验的 2.0.1 程序执行 `self-install`。这一步部署程序并备份被替换的旧文件，不接管新客户端。
+3. 从安装位置运行 `llm-hud --version`，应输出 `llm-hud 2.0.1`。使用 `llm-hud doctor --provider codex` 检查目标，按需替换客户端名。路径未变时无需重复启用 Codex 底栏。重开客户端以加载新版。
+4. 若需修复 2.0.0 写出的 Kiro 记录，先用 `llm-hud install --provider kiro --dry-run` 核对，再按[恢复指南](recovery.md#kiro-回退)重装该项。只更新程序不会主动重写记录。
+5. 如需回退，请先保存当前配置与记录，关闭客户端，再将安装时打印的旧文件备份恢复到原程序路径。若当前存在未完成的事务，请优先用相同版本和路径处理。
 
 ## 从 1.3 升级
 
@@ -79,13 +87,13 @@ if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
 | `LLM_HUD_LOCAL_BINARY` | 从本地可信文件部署，用于隔离测试 | 不设置时使用源码构建或发行下载 |
 | `NO_COLOR` | 非空时禁用 LLM HUD 终端颜色和 MCP 底栏自定义颜色 | `render`、`watch` 和 `preview` 也可传 `--no-color`。`watch` 输出到管道时自动关闭颜色 |
 
-2.0.0 不再使用 `LLM_HUD_PYTHON`、`LLM_HUD_TARBALL_URL`、`LLM_HUD_CHECKSUM_URL`。
+2.x 不再使用 `LLM_HUD_PYTHON`、`LLM_HUD_TARBALL_URL`、`LLM_HUD_CHECKSUM_URL`。
 
 ### 主目录和工作目录
 
 在定时任务和精简环境中，使用绝对的 `HOME` 或 `LLM_HUD_HOME`。Windows 可使用 `USERPROFILE`。若不依赖主目录，需显式指定绝对的 `LLM_HUD_STATE_DIR` 和所选客户端配置路径。外观预览的 `--config` 仍支持相对路径。
 
-2.0.0 直接运行 CLI 时，如果缺少主目录，可能误写当前工作目录。当前源码在无法推导安全目标时会拒绝修改，基础渲染仍可工作。
+2.0.0 直接运行 CLI 时，如果缺少主目录，可能误写当前工作目录。2.0.1 在无法推导绝对路径时会拒绝修改，基础渲染仍可工作。
 
 ## 客户端配置路径
 
@@ -135,4 +143,4 @@ llm-hud install --provider claude --dry-run
 
 预览不会获取写锁、创建状态目录、运行旧命令或恢复事务。它反映读取时的状态，无法保证随后有写权限或文件未被并发修改。正式安装会重新检查。
 
-**不要用 `./install.sh --dry-run` 做预览。** 2.0.0 安装脚本会拒绝这个参数。旧版脚本会忽略它并继续安装。
+**不要用 `./install.sh --dry-run` 做预览。** 2.x 安装脚本会拒绝这个参数。1.3.0 脚本会忽略它并继续安装。
