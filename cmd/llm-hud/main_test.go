@@ -29,6 +29,9 @@ func TestMain(m *testing.M) {
 			}
 			os.Exit(0)
 		}
+		if code, handled := clientFixture(os.Args[1:]); handled {
+			os.Exit(code)
+		}
 		if fixture := os.Getenv("LLM_HUD_TEST_HELP"); fixture != "" && len(os.Args) > 1 {
 			if os.Args[1] == "--version" {
 				fmt.Fprintln(os.Stderr, "private-client 2.4.1 marker-secret")
@@ -50,23 +53,6 @@ func TestMain(m *testing.M) {
 				os.Exit(0)
 			}
 		}
-		if len(os.Args) > 1 && os.Args[1] == "app-server" {
-			dec, enc := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
-			for {
-				var msg obj
-				if dec.Decode(&msg) != nil {
-					os.Exit(0)
-				}
-				if msg["id"] == nil {
-					continue
-				}
-				payload := obj{}
-				if msg["method"] == "account/rateLimits/read" {
-					payload = obj{"rateLimits": obj{"primary": obj{"usedPercent": 45, "windowDurationMins": 300}}}
-				}
-				_ = enc.Encode(obj{"id": msg["id"], "result": payload})
-			}
-		}
 		os.Exit(run(os.Args[1:]))
 	}
 	os.Exit(m.Run())
@@ -85,9 +71,21 @@ func cli(t *testing.T, data string, status int, args ...string) string {
 func testEnv(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
+	// Each child sees only synthetic clients and isolated configuration.
+	for _, key := range []string{"LLM_HUD_TEST_HELP", "LLM_HUD_TEST_SCENARIO", "LLM_HUD_COMMAND_PATH", "LLM_HUD_DELEGATING", "LLM_HUD_CONFIG", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "KIRO_HOME", "NO_COLOR"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("LLM_HUD_BIN_DIR", filepath.Join(dir, "bin"))
+	t.Setenv("LLM_HUD_INSTALL_DIR", filepath.Join(dir, "runtime"))
+	t.Setenv("LLM_HUD_AGY_SETTINGS", filepath.Join(dir, "agy.json"))
+	t.Setenv("LLM_HUD_KIRO_CONFIG", filepath.Join(dir, "kiro.json"))
+	t.Setenv("LLM_HUD_AGY_BIN", "")
+	t.Setenv("LLM_HUD_KIRO_BIN", "")
+	t.Setenv("LLM_HUD_KIMI_BIN", "")
 	t.Setenv("LLM_HUD_HOME", dir)
 	t.Setenv("LLM_HUD_STATE_DIR", filepath.Join(dir, "state"))
-	t.Setenv("LLM_HUD_CONFIG", "")
 	t.Setenv("LLM_HUD_CLAUDE_BIN", os.Args[0])
 	t.Setenv("LLM_HUD_CODEX_BIN", os.Args[0])
 	t.Setenv("LLM_HUD_CLAUDE_SETTINGS", filepath.Join(dir, "claude.json"))
