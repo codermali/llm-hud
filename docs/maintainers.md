@@ -65,7 +65,8 @@ Codex 的原生设置、MCP 服务和前台 watch 独立。安装器只管理 `t
 GitLab `origin` 是主仓库，通过推送镜像同步到 GitHub。该项目关闭 GitLab CI/CD 和 Auto DevOps，测试和发布统一由 GitHub Actions 执行。推送后按提交 SHA 核对镜像和检查结果，GitLab 接收推送时还没有 GitHub 的测试结果。
 
 - [test](https://github.com/codermali/llm-hud/actions/workflows/test.yml) 检查分支推送和拉取请求。仅改动根目录的 `README.md`、`CONTRIBUTING.md` 或 `docs/` 下的 Markdown 时，在 Linux 检查版本链接、相对链接的目标文件及下载失败处理。混合改动、新建分支、强制推送或无法确定差异时运行完整测试。
-- 完整测试覆盖 Linux、macOS、Windows、Go 竞态检测、旧版回归和升级恢复。同一分支或拉取请求的新一轮完整测试会取消旧的同类作业。纯文档更新不会取消之前的代码测试。
+- 完整测试覆盖 Linux、macOS、Windows、Go 竞态检测、旧版回归和升级恢复。日常推送和拉取请求使用 macOS 15 Intel，手动运行 `test` 和发布标签使用 macOS 15 ARM64。两种架构执行相同的测试。
+- 同一分支或拉取请求的新一轮完整测试会取消旧的同类作业。纯文档更新不会取消之前的代码测试。
 - [Client compatibility](https://github.com/codermali/llm-hud/actions/workflows/clients.yml) 按上节的计划独立运行。[release](https://github.com/codermali/llm-hud/actions/workflows/release.yml) 收到 `v*` 标签时始终复用完整测试，通过后才构建和发布。
 
 ## 发布前检查
