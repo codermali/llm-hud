@@ -8,9 +8,22 @@
 
 本版沿用五种客户端的接入方式。升级时会检查旧版 Shell 启动器的完整命令，详见[升级指南](installation.md#从-201-升级)和[启动器保护](recovery.md#升级时拒绝覆盖启动器)。
 
-在 macOS ARM64 上使用临时配置检查 Claude Code 2.1.358、Codex 0.180.0、Antigravity 1.6.4、Kiro 3.14.0 和 Kimi 2.11.1。五种客户端均通过配置、诊断和恢复检查。Claude 使用已初始化的临时配置，和 Kimi 分别通过本机回环服务验证终端显示。Codex 终端完成图形底栏切换、原生底栏切回和配置恢复。
+2026-12-29 发布的 [v2.0.2](https://github.com/codermali/llm-hud/releases/tag/v2.0.2) 对应提交 [ab5f458](https://github.com/codermali/llm-hud/commit/ab5f4581eeddbbad7cd5d0c26e45b47f95ab2098)。[三平台测试](https://github.com/codermali/llm-hud/actions/runs/52481808870)、[客户端兼容性检查](https://github.com/codermali/llm-hud/actions/runs/52481841163)和[发行文件试装与恢复](https://github.com/codermali/llm-hud/actions/runs/52484298865)均通过。
 
-[本机复查](verification.md#202-本机复查)列出了旧版升级、失败回滚和离线额度用例。终端检查和离线回放不需要登录，无法据此判断不同套餐的余额。
+| 环境 | 验证结果 |
+| --- | --- |
+| macOS ARM64 | 托管环境验证 Claude Code 2.1.352、Codex 0.180.0、Antigravity 1.6.5、Kiro 3.14.0 和 Kimi 2.11.1 的配置、诊断与恢复。本机另测 Claude Code 2.1.358 和 Antigravity 1.6.4。Claude 和 Kimi 均连接回环服务验证终端显示，Claude 使用已初始化的临时配置。Codex 完成图形底栏切换、切回原生和配置恢复 |
+| Linux AMD64 | Claude Code 2.1.358、Kimi 2.11.1 在真实终端连接回环测试服务，完成模拟对话与底栏检查 |
+| Windows AMD64 | Codex 0.180.0 在 ConPTY 中通过图形底栏、原生底栏和配置恢复检查 |
+| 正式发行文件 | 固定标签和 latest 入口的安装脚本一致。九个公开文件与本地构建逐字节一致。在 macOS 上试装正式包，验证从 1.3.0、2.0.0、2.0.1 升级、预览、诊断、拒绝损坏的下载、Kiro 回退及恢复原配置 |
+
+另外三个架构完成了交叉编译和校验，未分别上机试装。[本机复查](verification.md#202-本机复查)列出了失败回滚和离线额度用例。上表的自动化检查使用隔离配置，未使用个人订阅账号。
+
+#### 在自己的账号上核对额度
+
+- Codex 可先运行 `llm-hud doctor --quota --provider codex` 和 `llm-hud watch codex --once`。只返回周额度时，面板应只显示 `7d`。对照同一时刻的原生底栏与图形底栏，请注意[剩余与已用的区别](#同一额度为什么显示不同)。
+- Antigravity 可将 `llm-hud doctor --quota --provider agy` 的窗口数与 `agy usage` 核对，再分别查看当前模型所属组的底栏。如果查询失败，请先重试客户端自己的用量命令。诊断返回 `0 readable quota window(s)` 表示本次没读到可用窗口，不能据此推断余额为零。
+- Claude Code 和 Kimi 用各自的 `/usage` 核对。Kiro 可用 `/usage` 对照底栏里的用量和 Credits，注意百分比的显示精度。若 Kimi 只显示会话或上下文用量，不能用它推算订阅余额。请勿在公开问题中粘贴账号原始输出。
 
 ### LLM HUD 2.0.1
 

@@ -14,7 +14,7 @@
 
 Go 和 v1.3.0 共享客户端配置、恢复记录和事务日志。跨版本检查使用 `scripts/test_upgrade.py` 在临时 HOME 中验证保留配置和反向恢复。Claude 观测缓存仍位于 `observations/claude.json`，保留近七天内每个窗口最多六次不同读数。它只提供本机观测时长，损坏或无法写入时可以丢弃。
 
-2.0.1 是下一轮升级验证的起点。上一轮从 2.0.0 和 1.3.0 升级的结果见[验证记录](verification.md)。`tests/test_state_abi.py` 中的 `PREVIOUS_RELEASE_WRITES` 与 `CURRENT_WRITES` 固定的是 Python 实现的历史约定。Go 的实际读写约束由 `internal/integration` 和跨版本恢复测试校验。
+2.0.2 是下一轮升级验证的起点。本轮从 2.0.1、2.0.0 和 1.3.0 升级的结果见[正式包验证记录](compatibility.md#llm-hud-202)。`tests/test_state_abi.py` 中的 `PREVIOUS_RELEASE_WRITES` 与 `CURRENT_WRITES` 固定的是 Python 实现的历史约定。Go 的实际读写约束由 `internal/integration` 和跨版本恢复测试校验。
 
 - Claude 读取 schema 1、2，写 schema 2；
 - Codex 原生底栏和可选的 `codex-footer` 各自读取并写 schema 1。两者共用写锁，各自保存恢复记录和事务日志。
