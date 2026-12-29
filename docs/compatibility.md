@@ -6,17 +6,17 @@
 
 ### LLM HUD 2.0.0
 
-2026-12-29 在 macOS arm64 的临时用户目录验证。五个客户端均通过配置预览、诊断、重装和恢复检查。表中的版本是本次实测版本，功能起点另见历史记录。
+2026-12-29 对发布提交 [a0243a6](https://github.com/codermali/llm-hud/commit/a0243a632fd7a8d680bb17dbe730d63d50e02d29) 做了[跨平台测试](https://github.com/codermali/llm-hud/actions/runs/52449137083)和[四组客户端检查](https://github.com/codermali/llm-hud/actions/runs/52449185174)。所有作业通过。macOS 上的五个客户端均通过配置预览、诊断、重装和恢复检查。下表列出实际测试版本，功能起点另见历史记录。
 
 | 客户端 | 实测版本 | 通过的检查 | 范围限制 |
 | --- | --- | --- | --- |
-| Claude Code | 2.1.358 | 真实终端两轮本机流式响应，切换到文字模式，上下文从 94% 变为 64% | 使用模拟已完成首次引导的配置。全新引导的网络检查遇到 HTTP 403。订阅额度用样本回放 |
-| Codex CLI | 0.180.0 | 严格配置校验、App Server 接口结构、MCP 图形底栏、切回原生及恢复 | 没有发起模型对话，多组额度用样本验证 |
+| Claude Code | 2.1.352、2.1.358 | macOS Homebrew 版 2.1.352 验证配置和渲染。2.1.358 在 Linux 全新引导和 macOS 已初始化的临时配置下通过两轮本机流式响应与密度切换 | macOS 全新引导的网络检查遇到 HTTP 403。订阅额度用样本回放 |
+| Codex CLI | 0.180.0 | 严格配置校验、App Server 接口结构。macOS 和 Windows ConPTY 均验证 MCP 图形底栏、切回原生及恢复 | 没有发起模型对话，多组额度用样本验证 |
 | Antigravity CLI | 1.6.4 | 真实客户端版本探测、配置、样本渲染与恢复 | 模型切换和次数额度用样本验证 |
 | Kiro CLI | 3.14.0 | 客户端读回 tui、lite 两套界面的六个用量开关 | 未逐套餐核对 Credits |
-| Kimi Code CLI | 2.11.1 | 真实终端内置工具栏、本机模拟对话、`/status`、`/usage`、配置保留 | 未查询真实套餐余额 |
+| Kimi Code CLI | 2.11.1 | Linux 和 macOS 真实终端的内置工具栏、本机模拟对话、`/status`、`/usage`、配置保留 | 未查询真实套餐余额 |
 
-本机还用 1.3.0 正式发行包验证了升级、保留五份恢复记录和外观设置，以及卸载时恢复原配置。不同操作系统的构建与安装测试见[发布工作流](https://github.com/codermali/llm-hud/actions/workflows/release.yml)。
+在 macOS arm64 上下载[发布工作流](https://github.com/codermali/llm-hud/actions/runs/52450039230)生成的发行文件，核对六个程序的 SHA-256 与本地构建一致。用 1.3.0 正式发行包升级到这批文件，五份恢复记录和外观设置保持原样，卸载后原配置恢复。另验证了 PATH 中没有 Python 时的预览和渲染、损坏下载被拒绝以及旧版读取新版恢复记录。
 
 <details>
 <summary>1.3.0 历史记录和各客户端功能起点</summary>
